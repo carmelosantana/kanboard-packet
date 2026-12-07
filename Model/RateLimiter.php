@@ -1,0 +1,80 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Kanboard\Plugin\Packet\Model;
+
+use PDO;
+use RuntimeException;
+
+final class RateLimiter
+{
+    private const BUCKETS = 1024;
+    private const FORM_BUCKET = -1;
+    private const WINDOW_SECONDS = 60;
+    private const SOURCE_LIMIT = 10;
+    private const FORM_LIMIT = 60;
+
+    public function __construct(private readonly PDO $pdo) {}
+
+    public function reserve(string $formId, string $peer, ?int $now = null): int
+    {
+        $driver = $this->pdo->getAttribute(PDO::ATTR_DRIVER_NAME);
+        $now ??= $this->databaseTime($driver);
+        $window = intdiv($now, self::WINDOW_SECONDS) * self::WINDOW_SECONDS;
+        if ($this->increment($driver, $formId, $this->sourceBucket($formId, $peer), $window, self::SOURCE_LIMIT)
+            && $this->increment($driver, $formId, self::FORM_BUCKET, $window, self::FORM_LIMIT)) {
+            return 0;
+        }
+        return $window + self::WINDOW_SECONDS - $now;
+    }
+
+    private function increment(string $driver, string $formId, int $bucket, int $window, int $limit): bool
+    {
+        $conflict = match ($driver) {
+            'mysql' => 'ON DUPLICATE KEY UPDATE bucket = packet_rate_limits.bucket',
+            'pgsql', 'sqlite' => 'ON CONFLICT (form_id, bucket) DO NOTHING',
+            default => throw new RuntimeException('Unsupported quota database.'),
+        };
+        $insert = $this->pdo->prepare(
+            'INSERT INTO packet_rate_limits (form_id, bucket, window_start, hits) VALUES (?, ?, ?, 0) '.$conflict,
+        );
+        $insert->execute([$formId, $bucket, $window]);
+
+        $update = $this->pdo->prepare(
+            'UPDATE packet_rate_limits
+             SET hits = CASE WHEN window_start < ? THEN 1 ELSE hits + 1 END, window_start = ?
+             WHERE form_id = ? AND bucket = ?
+             AND (window_start < ? OR (window_start = ? AND hits < ?))',
+        );
+        $update->execute([$window, $window, $formId, $bucket, $window, $window, $limit]);
+        return $update->rowCount() === 1;
+    }
+
+    private function databaseTime(string $driver): int
+    {
+        $sql = match ($driver) {
+            'mysql' => 'SELECT UNIX_TIMESTAMP()',
+            'pgsql' => 'SELECT FLOOR(EXTRACT(EPOCH FROM clock_timestamp()))',
+            'sqlite' => "SELECT strftime('%s', 'now')",
+            default => throw new RuntimeException('Unsupported quota database.'),
+        };
+        $now = (int) $this->pdo->query($sql)->fetchColumn();
+        if ($now < 1) {
+            throw new RuntimeException('Quota database time unavailable.');
+        }
+        return $now;
+    }
+
+    private function sourceBucket(string $formId, string $peer): int
+    {
+        $packed = filter_var($peer, FILTER_VALIDATE_IP) === false ? '' : inet_pton($peer);
+        if (strlen($packed) === 16) {
+            $packed = str_starts_with($packed, "\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\xff\xff")
+                ? substr($packed, -4)
+                : substr($packed, 0, 8);
+        }
+        $digest = hash('sha256', $formId.$packed, true);
+        return unpack('n', $digest)[1] % self::BUCKETS;
+    }
+}
