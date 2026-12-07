@@ -8,6 +8,7 @@ use Kanboard\Core\Http\Router;
 use Kanboard\Core\Plugin\Base;
 use Kanboard\Core\Security\Role;
 use Kanboard\Plugin\Packet\Http\IntakeRouter;
+use Kanboard\Plugin\Packet\Model\IntakeProcedure;
 
 final class Plugin extends Base
 {
@@ -18,6 +19,14 @@ final class Plugin extends Base
         }
         $this->route->addRoute('form-intake/v1/:form_id', IntakeRouter::CONTROLLER, 'submit', 'Packet');
         $this->applicationAccessMap->add(IntakeRouter::CONTROLLER, 'submit', Role::APP_PUBLIC);
+        foreach (['index', 'create', 'edit', 'save'] as $action) {
+            $this->applicationAccessMap->add('PacketSettingsController', $action, Role::APP_ADMIN);
+        }
+        $this->hook->on('template:config:sidebar', ['template' => 'Packet:config/sidebar']);
+        if (isset($this->container['api'])) {
+            $procedure = new IntakeProcedure($this->container);
+            $this->api->getProcedureHandler()->withCallback('getFormIntakes', $procedure->getFormIntakes(...));
+        }
     }
 
     public function getPluginName(): string { return 'Packet'; }

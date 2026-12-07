@@ -111,7 +111,7 @@ final class FormStore extends Base
                 $changes['enabled'] = $input['enabled'] === true ? 1 : 0;
             }
             $next = $changes + $form;
-            if (($next['enabled'] || array_key_exists('swimlane_id', $changes) || array_key_exists('column_id', $changes))
+            if (($next['enabled'] || $next['swimlane_id'] !== $form['swimlane_id'] || $next['column_id'] !== $form['column_id'])
                 && !$this->lockedDestination($project, $projectId, $next['swimlane_id'], $next['column_id'])) {
                 throw new InvalidArgumentException('Select an active swimlane and a column in an active, unshared project.');
             }
