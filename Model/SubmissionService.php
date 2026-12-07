@@ -1,0 +1,111 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Kanboard\Plugin\Packet\Model;
+
+use InvalidArgumentException;
+use Kanboard\Core\Base;
+use Throwable;
+
+final class SubmissionService extends Base
+{
+    public const MESSAGES = [
+        202 => 'Your submission was received.',
+        400 => 'The form could not be read.',
+        403 => 'Submit this form from its configured website.',
+        404 => 'This form is unavailable.',
+        405 => 'Submit this form using POST.',
+        413 => 'The submission is too large.',
+        415 => 'This form requires URL-encoded UTF-8 fields.',
+        422 => 'Check the form fields and submit again.',
+        429 => 'Too many requests. Wait and try again.',
+        503 => 'The form is temporarily unavailable.',
+    ];
+
+    public function handle(string $id, string $origin, string $contentType, string $peer, callable $readBody, ?int $now = null): array
+    {
+        $allowed = null;
+        try {
+            $store = new FormStore($this->container);
+            $form = $store->find($id);
+            if ($form === null || !$form['enabled']) {
+                return self::result(404);
+            }
+            if ($origin !== $form['origin'] || FormDefinition::origin($origin) !== $origin) {
+                return self::result(403);
+            }
+            $allowed = $origin;
+            $limiter = new RateLimiter($this->db->getConnection());
+            $retry = $limiter->reserve($id, $peer, $now);
+            if ($retry !== 0) {
+                return self::result(429, $allowed) + ['retry' => $retry];
+            }
+            if (preg_match('~\Aapplication/x-www-form-urlencoded(?:\s*;\s*charset\s*=\s*(?:"utf-8"|utf-8))?\s*\z~i', $contentType) !== 1) {
+                return self::result(415, $allowed);
+            }
+
+            $body = $readBody();
+            if (!is_string($body)) {
+                return self::result(503, $allowed);
+            }
+            if (strlen($body) > SubmissionFields::BODY_BYTES) {
+                return self::result(413, $allowed);
+            }
+            try {
+                $posted = SubmissionFields::decode($body);
+            } catch (InvalidArgumentException) {
+                return self::result(400, $allowed);
+            }
+            if (($posted[SubmissionFields::TRAP] ?? '') !== '') {
+                return self::result(202, $allowed);
+            }
+            $validation = SubmissionFields::validate($form['fields'], $posted);
+            if ($validation['errors'] !== []) {
+                return self::result(422, $allowed) + ['fields' => $validation['errors']];
+            }
+
+            return $this->persist($store, $form, $validation['values']);
+        } catch (Throwable) {
+            $this->logger->error('Packet intake processing failed.');
+            return self::result(503, $allowed);
+        }
+    }
+
+    private function persist(FormStore $store, array $form, array $values): array
+    {
+        $creation = new IntakeTaskCreation($this->container);
+        $taskId = 0;
+        $result = $store->withProjectLock($form['project_id'], function (array $project) use ($store, $form, $values, $creation, &$taskId): array {
+            $live = $store->lockForm($form['public_id']);
+            if ($live === null || !$live['enabled']) {
+                return self::result(404);
+            }
+            if ($live['origin'] !== $form['origin']) {
+                return self::result(403);
+            }
+            if ($live !== $form || !$store->lockedDestination($project, $form['project_id'], $form['swimlane_id'], $form['column_id'])) {
+                return self::result(503, $form['origin']);
+            }
+
+            $taskId = $creation->create([
+                'project_id' => $form['project_id'],
+                'swimlane_id' => $form['swimlane_id'],
+                'column_id' => $form['column_id'],
+                'creator_id' => 0,
+                'title' => $form['name'],
+                'description' => SubmissionFields::description($form['fields'], $values),
+            ]);
+            return self::result(202, $form['origin']);
+        });
+        if ($taskId > 0) {
+            $creation->notifyAfterCommit($taskId);
+        }
+        return $result;
+    }
+
+    public static function result(int $status, ?string $origin = null): array
+    {
+        return ['status' => $status, 'message' => self::MESSAGES[$status], 'origin' => $origin];
+    }
+}

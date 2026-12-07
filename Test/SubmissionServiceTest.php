@@ -1,0 +1,111 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Kanboard\Plugin\Packet\Test;
+
+use Kanboard\Model\TaskModel;
+use Kanboard\Plugin\Packet\Model\FormStore;
+use Kanboard\Plugin\Packet\Model\SubmissionService;
+use KanboardTests\units\Base;
+use RuntimeException;
+
+final class SubmissionServiceTest extends Base
+{
+    private FormStore $forms;
+    private SubmissionService $service;
+    private string $formId;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+        require_once __DIR__.'/../Schema/'.ucfirst(DB_DRIVER).'.php';
+        \Kanboard\Plugin\Packet\Schema\version_1($this->container['db']->getConnection());
+        $project = (int) $this->container['projectModel']->create(['name' => 'Contact board']);
+        $this->forms = new FormStore($this->container);
+        $this->formId = $this->forms->create([
+            'name' => 'Contact form',
+            'origin' => 'https://website.example',
+            'fields' => "reply|Reply address|email|required\nmessage|Message|textarea|required",
+            'project_id' => $project,
+        ], true);
+        $this->forms->update($this->formId, ['enabled' => true]);
+        $this->service = new SubmissionService($this->container);
+    }
+
+    public function testNativeTaskAndOrdinaryEventsWithoutMentionNotification(): void
+    {
+        $events = [];
+        foreach ([TaskModel::EVENT_CREATE, TaskModel::EVENT_CREATE_UPDATE, TaskModel::EVENT_USER_MENTION] as $eventName) {
+            $this->dispatcher->addListener($eventName, function ($event) use (&$events, $eventName): void {
+                $events[$eventName][] = $event['task']['id'];
+            });
+        }
+        $config = $this->forms->find($this->formId);
+        $user = (int) $this->container['userModel']->create(['username' => 'operator', 'notifications_enabled' => 1]);
+        $this->container['projectUserRoleModel']->addUser($config['project_id'], $user, 'project-member');
+
+        $message = "Hello @operator\n\nA URL and a task reference: https://example.org #123.";
+        $result = $this->submit(http_build_query(['reply' => 'person@example.org', 'message' => $message]));
+        self::assertSame(202, $result['status']);
+        self::assertSame('https://website.example', $result['origin']);
+        self::assertArrayNotHasKey('task_id', $result);
+        $task = $this->container['db']->table(TaskModel::TABLE)->findOne();
+        self::assertSame('Contact form', $task['title']);
+        self::assertSame(0, (int) $task['creator_id']);
+        foreach (['project_id', 'swimlane_id', 'column_id'] as $key) {
+            self::assertSame($config[$key], (int) $task[$key]);
+        }
+        $rendered = $this->container['helper']->text->markdown($task['description']);
+        self::assertStringContainsString('<pre><code>', $rendered);
+        self::assertStringContainsString('Hello @operator', $rendered);
+        self::assertStringNotContainsString('<a', $rendered);
+        self::assertCount(1, $events[TaskModel::EVENT_CREATE]);
+        self::assertCount(1, $events[TaskModel::EVENT_CREATE_UPDATE]);
+        self::assertArrayNotHasKey(TaskModel::EVENT_USER_MENTION, $events);
+    }
+
+    public function testDenialsDoNotCreateTasks(): void
+    {
+        $body = 'reply=person%40example.org&message=Hello';
+        self::assertSame(403, $this->submit($body, '')['status']);
+        self::assertSame(403, $this->submit($body, 'https://other.example')['status']);
+        self::assertSame(415, $this->submit('{}', type: 'application/json')['status']);
+        self::assertSame(413, $this->submit(str_repeat('x', 16385))['status']);
+        self::assertSame(400, $this->submit('message=%ZZ')['status']);
+        self::assertSame(422, $this->submit('message=Hello')['status']);
+        self::assertSame(202, $this->submit($body.'&_intake_trap=filled')['status']);
+        $this->forms->update($this->formId, ['enabled' => false]);
+        self::assertSame(404, $this->submit($body)['status']);
+        self::assertSame(0, $this->container['db']->table(TaskModel::TABLE)->count());
+    }
+
+    public function testFinalPolicyUsesCurrentDestination(): void
+    {
+        $project = $this->forms->find($this->formId)['project_id'];
+        $result = $this->service->handle(
+            $this->formId, 'https://website.example', 'application/x-www-form-urlencoded', '192.0.2.1',
+            function () use ($project): string {
+                $this->container['projectModel']->enablePublicAccess($project);
+                return 'reply=person%40example.org&message=Hello';
+            }, 1200,
+        );
+        self::assertSame(503, $result['status']);
+        self::assertSame(0, $this->container['db']->table(TaskModel::TABLE)->count());
+    }
+
+    public function testPostCommitFailureDoesNotTurnAnAcceptedTaskIntoARetry(): void
+    {
+        $this->dispatcher->addListener(TaskModel::EVENT_CREATE, static function (): void {
+            throw new RuntimeException('internal diagnostic text');
+        });
+        $result = $this->submit('reply=person%40example.org&message=Hello');
+        self::assertSame(202, $result['status']);
+        self::assertSame(1, $this->container['db']->table(TaskModel::TABLE)->count());
+    }
+
+    private function submit(string $body, string $origin = 'https://website.example', string $type = 'application/x-www-form-urlencoded'): array
+    {
+        return $this->service->handle($this->formId, $origin, $type, '192.0.2.1', static fn (): string => $body, 1200);
+    }
+}

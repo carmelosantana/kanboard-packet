@@ -4,11 +4,21 @@ declare(strict_types=1);
 
 namespace Kanboard\Plugin\Packet;
 
+use Kanboard\Core\Http\Router;
 use Kanboard\Core\Plugin\Base;
+use Kanboard\Core\Security\Role;
+use Kanboard\Plugin\Packet\Http\IntakeRouter;
 
 final class Plugin extends Base
 {
-    public function initialize(): void {}
+    public function initialize(): void
+    {
+        if ($this->router::class === Router::class) {
+            $this->container['router'] = new IntakeRouter($this->container);
+        }
+        $this->route->addRoute('form-intake/v1/:form_id', IntakeRouter::CONTROLLER, 'submit', 'Packet');
+        $this->applicationAccessMap->add(IntakeRouter::CONTROLLER, 'submit', Role::APP_PUBLIC);
+    }
 
     public function getPluginName(): string { return 'Packet'; }
     public function getPluginVersion(): string { return '1.0.0'; }
