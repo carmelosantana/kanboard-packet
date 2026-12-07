@@ -58,7 +58,8 @@ final class PacketSubmissionController extends BaseController
             $this->response->withHeader('Access-Control-Allow-Origin', $result['origin']);
         }
         if (isset($result['retry'])) {
-            $this->response->withHeader('Retry-After', (string) $result['retry']);
+            $this->response->withHeader('Retry-After', (string) $result['retry'])
+                ->withHeader('Access-Control-Expose-Headers', 'Retry-After');
         }
         if (preg_match('~(?:\A|,)\s*application/json\s*(?:,|\z)~i', $this->request->getHeader('Accept')) === 1) {
             $response = ['message' => $result['message']];

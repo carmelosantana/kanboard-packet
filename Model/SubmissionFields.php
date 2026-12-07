@@ -36,7 +36,7 @@ final class SubmissionFields
             [$key, $value] = array_map(urldecode(...), $parts);
             if ($key !== self::TRAP && !FormDefinition::validFieldKey($key)
                 || array_key_exists($key, $values)
-                || preg_match('/\A[^\x00-\x08\x0b\x0c\x0e-\x1f\x7f]*\z/u', $value) !== 1) {
+                || preg_match('/[\x{00}-\x{08}\x{0b}\x{0c}\x{0e}-\x{1f}\x{7f}-\x{9f}]/u', $value) !== 0) {
                 throw new InvalidArgumentException('Invalid or duplicate form field.');
             }
             $values[$key] = $value;

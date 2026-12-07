@@ -26,6 +26,7 @@ final class SubmissionFieldsTest extends TestCase
             ['name=hello%ZZ'],
             ['name=%FF'],
             ['name=%00'],
+            ['name=%C2%85'],
             ['name'],
             ['name=1&'],
             [str_repeat('x', 16385)],
