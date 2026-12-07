@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 namespace Kanboard\Plugin\Packet;
 
-use Kanboard\Core\Http\Router;
 use Kanboard\Core\Plugin\Base;
 use Kanboard\Core\Security\Role;
 use Kanboard\Plugin\Packet\Http\IntakeRouter;
@@ -14,9 +13,10 @@ final class Plugin extends Base
 {
     public function initialize(): void
     {
-        if ($this->router::class === Router::class) {
-            $this->container['router'] = new IntakeRouter($this->container);
-        }
+        $router = $this->router;
+        // Preserve dispatch behavior from any router already installed by another plugin.
+        unset($this->container['router']);
+        $this->container['router'] = new IntakeRouter($this->container, $router);
         $this->route->addRoute('form-intake/v1/:form_id', IntakeRouter::CONTROLLER, 'submit', 'Packet');
         $this->applicationAccessMap->add(IntakeRouter::CONTROLLER, 'submit', Role::APP_PUBLIC);
         foreach (['index', 'create', 'edit', 'save'] as $action) {

@@ -119,6 +119,6 @@ location / {
 }
 ```
 
-Keep PHP error display and SQL/debug logging disabled for public production traffic. Configure PHP's `post_max_size` to permit a 16 KiB body. The proxy limit applies before PHP; Packet also reads at most 16 KiB plus one byte.
+Keep PHP error display and SQL/debug logging disabled for public production traffic. Set `session.auto_start=0` so PHP does not open browser sessions before Kanboard can distinguish public intake from authenticated settings. Packet rejects submissions if a session has already opened. Configure PHP's `post_max_size` to permit a 16 KiB body. The proxy limit applies before PHP; Packet also reads at most 16 KiB plus one byte.
 
 The shared application quotas are 10 attempts per source and 60 per form in each fixed minute. IPv4 addresses are grouped by address and IPv6 by /64. Unknown source addresses share a bucket. Buckets have bounded storage, so distinct sources can occasionally share their quota. The plugin stores bucket numbers and counters instead of IP addresses.

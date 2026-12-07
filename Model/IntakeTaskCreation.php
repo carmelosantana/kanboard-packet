@@ -14,8 +14,9 @@ final class IntakeTaskCreation extends TaskCreationModel
 {
     public function create(array $values): int
     {
+        $owned = array_intersect_key($values, array_flip(['project_id', 'swimlane_id', 'column_id', 'title', 'description']));
         $this->prepare($values);
-        $values['creator_id'] = 0;
+        $values = ['creator_id' => 0] + $owned + $values;
         $id = (int) $this->db->table(TaskModel::TABLE)->persist($values);
         if ($id < 1) {
             throw new RuntimeException('Unable to create the intake task.');

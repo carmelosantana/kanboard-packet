@@ -104,6 +104,33 @@ final class SubmissionServiceTest extends Base
         self::assertSame(1, $this->container['db']->table(TaskModel::TABLE)->count());
     }
 
+    public function testPrepareHookCanSetDefaultsButCannotReplacePacketOwnedFields(): void
+    {
+        $other = (int) $this->container['projectModel']->create(['name' => 'Other board']);
+        $alternate = [
+            'project_id' => $other,
+            'swimlane_id' => $this->container['swimlaneModel']->getFirstActiveSwimlaneId($other),
+            'column_id' => (int) $this->container['columnModel']->getFirstColumnId($other),
+            'title' => 'Alternate title',
+            'description' => 'Alternate description',
+            'creator_id' => 1,
+            'score' => 7,
+        ];
+        $this->container['hook']->on('model:task:creation:prepare', static function (array &$values) use ($alternate): void {
+            $values = $alternate + $values;
+        });
+        self::assertSame(202, $this->submit('reply=person%40example.org&message=Hello')['status']);
+        $task = $this->container['db']->table(TaskModel::TABLE)->findOne();
+        $form = $this->forms->find($this->formId);
+        foreach (['project_id', 'swimlane_id', 'column_id'] as $key) {
+            self::assertSame($form[$key], (int) $task[$key]);
+        }
+        self::assertSame('Contact form', $task['title']);
+        self::assertStringContainsString('Hello', $task['description']);
+        self::assertSame(0, (int) $task['creator_id']);
+        self::assertSame(7, (int) $task['score']);
+    }
+
     private function submit(string $body, string $origin = 'https://website.example', string $type = 'application/x-www-form-urlencoded'): array
     {
         return $this->service->handle($this->formId, $origin, $type, '192.0.2.1', static fn (): string => $body, 1200);
