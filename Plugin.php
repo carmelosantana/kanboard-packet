@@ -23,6 +23,10 @@ final class Plugin extends Base
             $this->applicationAccessMap->add('PacketSettingsController', $action, Role::APP_ADMIN);
         }
         $this->hook->on('template:config:sidebar', ['template' => 'Packet:config/sidebar']);
+        // Harbor's settings kit styles the admin pages; without Harbor the listener is never called.
+        $this->hook->on('kit:modules', static fn (string $controller, ?string $plugin): array =>
+            strcasecmp($controller, 'PacketSettingsController') === 0 && strcasecmp((string) $plugin, 'Packet') === 0 ? ['settings'] : []
+        );
         if (isset($this->container['api'])) {
             $procedure = new IntakeProcedure($this->container);
             $this->api->getProcedureHandler()->withCallback('getFormIntakes', $procedure->getFormIntakes(...));
@@ -30,7 +34,7 @@ final class Plugin extends Base
     }
 
     public function getPluginName(): string { return 'Packet'; }
-    public function getPluginVersion(): string { return '1.0.0'; }
+    public function getPluginVersion(): string { return '1.0.1'; }
     public function getPluginAuthor(): string { return 'Carmelo Santana'; }
     public function getPluginDescription(): string { return 'Accept website form submissions as Kanboard tasks.'; }
     public function getPluginHomepage(): string { return 'https://github.com/carmelosantana/kanboard-packet'; }
