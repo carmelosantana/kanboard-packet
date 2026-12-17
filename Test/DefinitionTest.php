@@ -11,6 +11,7 @@ use PHPUnit\Framework\TestCase;
 final class DefinitionTest extends TestCase
 {
     /** @dataProvider origins */
+    #[\PHPUnit\Framework\Attributes\DataProvider('origins')]
     public function testOrigin(string $input, ?string $expected): void
     {
         self::assertSame($expected, FormDefinition::origin($input));
@@ -47,6 +48,7 @@ final class DefinitionTest extends TestCase
     }
 
     /** @dataProvider badFields */
+    #[\PHPUnit\Framework\Attributes\DataProvider('badFields')]
     public function testBadFieldDefinition(string $input): void
     {
         $this->expectException(InvalidArgumentException::class);

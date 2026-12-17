@@ -90,6 +90,61 @@ final class IntakeProcedureTest extends Base
         $this->read($this->project);
     }
 
+    public function testMcpMembersCanListAndValidateDraftsWithoutSubmitting(): void
+    {
+        $id = $this->login('builder');
+        $this->container['projectUserRoleModel']->addUser($this->project, $id, Role::PROJECT_MEMBER);
+        $plugin = new Plugin($this->container);
+        self::assertTrue(method_exists($plugin, 'getMcpHandlers'));
+        $handlers = $plugin->getMcpHandlers();
+        $project = ['project_id' => $this->project];
+        self::assertSame([['name' => 'Contact', 'enabled' => false]], $handlers['listForms']($project));
+        $input = $project + ['name' => 'Contact'];
+        self::assertSame(['valid' => true, 'errors' => []], $handlers['validateForm']($input + ['body' => 'message=hello']));
+        foreach (['' => 'required', 'message=x&extra=y' => 'unknown_field', 'message=x&message=y' => 'malformed',
+            'message=x&_intake_trap=y' => 'honeypot'] as $body => $reason) {
+            $result = $handlers['validateForm']($input + ['body' => $body]);
+            self::assertFalse($result['valid']);
+            self::assertContains($reason, $result['errors']);
+        }
+        self::assertSame(0, $this->container['db']->table('tasks')->count());
+        $this->login('outsider');
+        $this->expectException(AccessDeniedException::class);
+        $handlers['listForms']($project);
+    }
+
+    public function testOnlyAdminMembersCanCreateAndInspectDisabledDrafts(): void
+    {
+        $handlers = (new Plugin($this->container))->getMcpHandlers();
+        self::assertArrayHasKey('createDraft', $handlers);
+        $input = ['project_id' => $this->project, 'name' => 'Support', 'origin' => 'https://example.org',
+            'fields' => 'email|Email|email|required'];
+        $id = $this->login('manager', Role::APP_ADMIN);
+        try {
+            $handlers['createDraft']($input);
+            self::fail('Membership required');
+        } catch (AccessDeniedException) {
+            self::assertCount(1, (new FormStore($this->container))->list($this->project));
+        }
+        $this->container['projectUserRoleModel']->addUser($this->project, $id, Role::PROJECT_MANAGER);
+        $draft = $handlers['createDraft']($input);
+        self::assertFalse($draft['enabled']);
+        self::assertSame('email', $draft['fields']['email']['type']);
+        self::assertSame($draft, $handlers['inspectForm'](['project_id' => $this->project, 'form_id' => $draft['public_id']]));
+        self::assertSame(['email' => 'invalid'], $handlers['validateForm']($input + ['body' => 'email=wrong'])['errors']);
+        $member = $this->login('member');
+        $this->container['projectUserRoleModel']->addUser($this->project, $member, Role::PROJECT_MEMBER);
+        $this->expectException(AccessDeniedException::class);
+        $handlers['createDraft']($input);
+    }
+
+    private function login(string $username, string $role = Role::APP_USER): int
+    {
+        $id = (int) $this->container['userModel']->create(['username' => $username, 'role' => $role]);
+        $_SESSION['user'] = ['id' => $id, 'role' => $role, 'username' => $username];
+        return $id;
+    }
+
     private function read(int $project): array
     {
         return (new IntakeProcedure($this->container))->getFormIntakes($project);
@@ -101,7 +156,7 @@ final class IntakeProcedureTest extends Base
         $id = (int) $this->container['userModel']->create(['username' => $username, 'role' => $role]);
         $this->container['db']->table(UserModel::TABLE)->eq('id', $id)->update(['api_access_token' => 'test-personal-token']);
         $_SESSION['user'] = ['id' => $id, 'role' => $role, 'username' => $username];
-        $api = $this->createMock(Server::class);
+        $api = $this->createStub(Server::class);
         $api->method('getUsername')->willReturn($apiName ?? $username);
         $api->method('getPassword')->willReturn($password);
         $this->container['api'] = $api;

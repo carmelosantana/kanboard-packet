@@ -89,6 +89,8 @@ final class RateLimiterTest extends Base
         if ($temporary !== null) {
             $config = ['sqlite:'.$temporary, null, null];
             $fileDb = new PDO($config[0]);
+            // Use the file-backed journal mode of the packaged Kanboard fixture.
+            self::assertSame('wal', $fileDb->query('PRAGMA journal_mode=WAL')->fetchColumn());
             $fileDb->exec('CREATE TABLE projects (id INTEGER PRIMARY KEY)');
             \Kanboard\Plugin\Packet\Schema\version_1($fileDb);
             $insert = $fileDb->prepare('INSERT INTO packet_forms VALUES (?, 1, 1, 1, ?, ?, ?, 0)');
@@ -103,7 +105,7 @@ final class RateLimiterTest extends Base
             self::assertSame(60, $this->runQuotaWorkers($config, false));
         } finally {
             if ($temporary !== null) {
-                unset($fileDb);
+                unset($insert, $fileDb);
                 unlink($temporary);
             }
         }

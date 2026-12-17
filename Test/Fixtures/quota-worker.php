@@ -10,6 +10,7 @@ require __DIR__.'/../../Model/RateLimiter.php';
 $pdo = new PDO($dsn, $user, $password);
 if ($pdo->getAttribute(PDO::ATTR_DRIVER_NAME) === 'sqlite') {
     $pdo->exec('PRAGMA busy_timeout = 5000');
+    $pdo->exec('PRAGMA synchronous = NORMAL');
 }
 
 $limiter = new RateLimiter($pdo);

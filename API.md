@@ -122,3 +122,38 @@ location / {
 Keep PHP error display and SQL/debug logging disabled for public production traffic. Set `session.auto_start=0` so PHP does not open browser sessions before Kanboard can distinguish public intake from authenticated settings. Packet rejects submissions if a session has already opened. Configure PHP's `post_max_size` to permit a 16 KiB body. The proxy limit applies before PHP; Packet also reads at most 16 KiB plus one byte.
 
 The shared application quotas are 10 attempts per source and 60 per form in each fixed minute. IPv4 addresses are grouped by address and IPv6 by /64. Unknown source addresses share a bucket. Buckets have bounded storage, so distinct sources can occasionally share their quota. The plugin stores bucket numbers and counters instead of IP addresses.
+
+## Building and testing forms over MCP
+
+Install Packet 1.1 and McpServer 0.5 or newer on the same Kanboard instance.
+Create a named read-write MCP token. Use a test project with public sharing
+disabled. The calling account needs direct or group membership.
+
+1. In a client connected to `/mcp/admin`, an app administrator can call
+   `packet_admin` with the following arguments. Keep the returned `public_id`
+   for `inspect`. Omitting both destination IDs creates or reuses Inbox.
+   To route to existing columns, specify both `swimlane_id` and `column_id`.
+
+   ```json
+   {"action":"create_draft","project_id":12,"name":"Contact","origin":"https://site.example","fields":"email|Email|email|required\nmessage|Message|textarea|required"}
+   ```
+
+2. On `/mcp` or `/mcp/admin`, a project member can call `packet_forms` with
+   `{"action":"list","project_id":12}`. The response includes names and enabled
+   states. Test a synthetic URL-encoded request with the same tool.
+
+   ```json
+   {"action":"validate","project_id":12,"name":"Contact","body":"email=test%40example.org&message=Hello"}
+   ```
+
+   The result includes `valid` and `errors`. Validation uses the saved field
+   definitions even on disabled drafts. It creates no task and consumes no
+   public submission quota. Use a unique name per project. A repeated name
+   returns `ambiguous_name`. A populated honeypot returns `honeypot`.
+
+3. An administrator can inspect the settings with `packet_admin` and
+   `{"action":"inspect","project_id":12,"form_id":"<public_id>"}`. Check the
+   destination and origin in **Settings → Packet**, then enable submissions.
+   To test the website, submit from the configured origin with synthetic data
+   and confirm one task appears in the chosen column. This step exercises the
+   origin policy, quota and task creation. Keep MCP credentials out of website code.

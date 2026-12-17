@@ -8,6 +8,7 @@ use Kanboard\Core\Plugin\Base;
 use Kanboard\Core\Security\Role;
 use Kanboard\Plugin\Packet\Http\IntakeRouter;
 use Kanboard\Plugin\Packet\Model\IntakeProcedure;
+use Kanboard\Plugin\Packet\Model\McpForms;
 
 final class Plugin extends Base
 {
@@ -33,8 +34,19 @@ final class Plugin extends Base
         }
     }
 
+    public function getMcpHandlers(): array
+    {
+        $forms = new McpForms($this->container);
+        return [
+            'createDraft' => $forms->createDraft(...),
+            'inspectForm' => $forms->inspectForm(...),
+            'listForms' => $forms->listForms(...),
+            'validateForm' => $forms->validateForm(...),
+        ];
+    }
+
     public function getPluginName(): string { return 'Packet'; }
-    public function getPluginVersion(): string { return '1.0.1'; }
+    public function getPluginVersion(): string { return '1.1.0'; }
     public function getPluginAuthor(): string { return 'Carmelo Santana'; }
     public function getPluginDescription(): string { return 'Accept website form submissions as Kanboard tasks.'; }
     public function getPluginHomepage(): string { return 'https://github.com/carmelosantana/kanboard-packet'; }
