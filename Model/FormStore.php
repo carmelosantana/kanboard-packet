@@ -36,6 +36,14 @@ final class FormStore extends Base
         return array_map($this->hydrate(...), $query->findAll());
     }
 
+    public function summaries(int $id): array
+    {
+        return array_map(static fn (array $form): array => [
+            'name' => $form['name'],
+            'enabled' => $form['enabled'],
+        ], $this->list($id));
+    }
+
     public function destination(int $projectId, int $swimlaneId, int $columnId): bool
     {
         if (min($projectId, $swimlaneId, $columnId) < 1) {

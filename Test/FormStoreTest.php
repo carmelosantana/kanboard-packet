@@ -72,7 +72,7 @@ final class FormStoreTest extends Base
     public function testInboxRollsBackWhenSecondBoardWriteFails(): void
     {
         $settings = $this->settings();
-        $columns = $this->createMock(ColumnModel::class);
+        $columns = $this->createStub(ColumnModel::class);
         $columns->method('getAll')->willReturn([]);
         $columns->method('create')->willReturn(false);
         unset($this->container['columnModel']);

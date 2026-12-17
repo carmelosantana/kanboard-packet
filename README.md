@@ -15,7 +15,15 @@ Packet requires Kanboard 1.2.47 or newer and PHP 8.4 or newer. Install it from M
 
 Use the [submission API guide](API.md) for plain HTML, browser JavaScript, WordPress, response codes, and deployment limits. There is no Kanboard login or API key in the website form.
 
-## Data for agents
+## MCP for form builders
+
+With McpServer 0.5 or newer, project members can use `packet_forms` to list
+forms and validate synthetic submissions against live field definitions.
+Administrators with project membership can create disabled drafts and inspect
+routing via `packet_admin`. A person enables submissions in Settings.
+See [the MCP walkthrough](API.md#building-and-testing-forms-over-mcp).
+
+## Native Kanboard JSON-RPC
 
 Read submission content using Kanboard's existing task procedures and permissions. The Packet method below requires an active user's personal API token and direct or group membership in the requested project.
 

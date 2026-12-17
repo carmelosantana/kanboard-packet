@@ -26,9 +26,6 @@ final class IntakeProcedure extends Base
         if (!is_string($token) || $token === '' || !is_string($password) || !hash_equals($token, $password)) {
             throw new AccessDeniedException();
         }
-        return array_map(static fn (array $form): array => [
-            'name' => $form['name'],
-            'enabled' => $form['enabled'],
-        ], (new FormStore($this->container))->list($id));
+        return (new FormStore($this->container))->summaries($id);
     }
 }

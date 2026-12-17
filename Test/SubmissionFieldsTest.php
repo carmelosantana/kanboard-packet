@@ -12,6 +12,7 @@ use PHPUnit\Framework\TestCase;
 final class SubmissionFieldsTest extends TestCase
 {
     /** @dataProvider badBodies */
+    #[\PHPUnit\Framework\Attributes\DataProvider('badBodies')]
     public function testMalformedBodies(string $body): void
     {
         $this->expectException(InvalidArgumentException::class);
