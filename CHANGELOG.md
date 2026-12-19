@@ -1,6 +1,6 @@
 # Changelog
 
-## 1.2.0 — Unreleased
+## 1.2.0 — 2026-12-19
 
 - `packet_details` lists a project's forms with their ids and inspects one. It shows where submissions go, whether that destination accepts them, the action URL and the example HTML. `inspect` moved here from `packet_admin` without an alias.
 - `packet_admin` can update a draft with `update_draft`. A form that is on cannot be edited over MCP. Turning a form on stays with a person.
