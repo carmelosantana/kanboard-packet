@@ -5,7 +5,7 @@
         {
             "name": "packet_forms",
             "title": "Packet form checks",
-            "description": "List the Packet website intake forms of a project and whether each is on, or validate a URL-encoded test submission against a form by its exact name. For project members. Works on drafts, creates no task, and does not check the website origin or quotas. Real submissions are ordinary tasks titled with the form's name: find them with search_tasks.",
+            "description": "List the Packet website intake forms of a project and whether each is on, or validate a URL-encoded test submission against a form by its exact name. A list returns 50 forms at a time: after a full page, ask again with offset. For project members. Works on drafts, creates no task, and does not check the website origin or quotas. Real submissions are ordinary tasks titled with the form's name: find them with search_tasks.",
             "profiles": ["full", "admin"],
             "readTokens": true,
             "annotations": {"readOnlyHint": true},
