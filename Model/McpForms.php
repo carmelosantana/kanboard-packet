@@ -13,7 +13,7 @@ final class McpForms extends Base
 {
     public function listForms(array $args): array
     {
-        return (new FormStore($this->container))->summaries($this->project($args));
+        return (new FormStore($this->container))->summaries($this->project($args), ...self::page($args));
     }
 
     public function validateForm(array $args): array
@@ -35,6 +35,40 @@ final class McpForms extends Base
         return ['valid' => $errors === [], 'errors' => $errors];
     }
 
+    public function listFormDetails(array $args): array
+    {
+        $project = $this->adminProject($args);
+        [$limit, $offset] = self::page($args);
+        $forms = (new FormStore($this->container))->list($project, $limit + 1, $offset);
+        return [
+            'forms' => array_map(static fn (array $form): array => [
+                'form_id' => $form['public_id'],
+                'name' => $form['name'],
+                'enabled' => $form['enabled'],
+                'origin' => $form['origin'],
+            ], array_slice($forms, 0, $limit)),
+            'next_offset' => count($forms) > $limit ? $offset + $limit : null,
+        ];
+    }
+
+    public function inspectForm(array $args): array
+    {
+        $form = $this->form($args);
+        $lane = $this->swimlaneModel->getById($form['swimlane_id']) ?? [];
+        $column = $this->columnModel->getById($form['column_id']) ?? [];
+        $embed = new EmbedCode($this->container);
+        $action = $embed->action($form['public_id']);
+        return $form + [
+            'form_id' => $form['public_id'],
+            'swimlane' => (int) ($lane['project_id'] ?? 0) === $form['project_id'] ? $lane['name'] : null,
+            'column' => (int) ($column['project_id'] ?? 0) === $form['project_id'] ? $column['title'] : null,
+            'destination_ok' => (new FormStore($this->container))->destination($form['project_id'], $form['swimlane_id'], $form['column_id']),
+            'action_url' => $action,
+            'example_html' => EmbedCode::html($action, $form['fields']),
+            'settings_url' => $this->settingsUrl($form['public_id']),
+        ];
+    }
+
     public function createDraft(array $args): array
     {
         $project = $this->adminProject($args);
@@ -48,7 +82,32 @@ final class McpForms extends Base
         return $this->inspectForm(['project_id' => $project, 'form_id' => $id]);
     }
 
-    public function inspectForm(array $args): array
+    public function updateDraft(array $args): array
+    {
+        $form = $this->form($args);
+        if (!(new FormStore($this->container))->updateDraft($form['public_id'], $args)) {
+            throw new AccessDeniedException();
+        }
+        return $this->inspectForm($args);
+    }
+
+    public function disableForm(array $args): array
+    {
+        $form = $this->form($args);
+        if (!(new FormStore($this->container))->update($form['public_id'], ['enabled' => false])) {
+            throw new AccessDeniedException();
+        }
+        return [
+            'form_id' => $form['public_id'],
+            'name' => $form['name'],
+            'enabled' => false,
+            'already_disabled' => !$form['enabled'],
+            'settings_url' => $this->settingsUrl($form['public_id']),
+        ];
+    }
+
+    /** The form, when the caller is an app admin in its project. */
+    private function form(array $args): array
     {
         $project = $this->adminProject($args);
         $form = (new FormStore($this->container))->find($args['form_id']);
@@ -56,6 +115,17 @@ final class McpForms extends Base
             throw new AccessDeniedException();
         }
         return $form;
+    }
+
+    private function settingsUrl(string $id): string
+    {
+        return $this->helper->url->to('PacketSettingsController', 'edit', ['plugin' => 'Packet', 'form_id' => $id], '', true);
+    }
+
+    /** @return array{int, int} limit and offset */
+    private static function page(array $args): array
+    {
+        return [min(100, max(1, $args['limit'] ?? 50)), max(0, $args['offset'] ?? 0)];
     }
 
     private function adminProject(array $args): int

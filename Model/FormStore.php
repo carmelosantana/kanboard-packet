@@ -27,21 +27,24 @@ final class FormStore extends Base
         return preg_match('/\A[0-9a-f]{32}\z/', $id) === 1;
     }
 
-    public function list(?int $projectId = null): array
+    public function list(?int $projectId = null, ?int $limit = null, int $offset = 0): array
     {
         $query = $this->db->table(self::TABLE)->asc('name')->asc('public_id');
         if ($projectId !== null) {
             $query->eq('project_id', $projectId);
         }
+        if ($limit !== null) {
+            $query->limit($limit)->offset($offset);
+        }
         return array_map($this->hydrate(...), $query->findAll());
     }
 
-    public function summaries(int $id): array
+    public function summaries(int $id, ?int $limit = null, int $offset = 0): array
     {
         return array_map(static fn (array $form): array => [
             'name' => $form['name'],
             'enabled' => $form['enabled'],
-        ], $this->list($id));
+        ], $this->list($id, $limit, $offset));
     }
 
     public function destination(int $projectId, int $swimlaneId, int $columnId): bool
@@ -92,16 +95,38 @@ final class FormStore extends Base
 
     public function update(string $id, array $input): bool
     {
+        return $this->change($id, static fn (array $form): array => $input);
+    }
+
+    /** Changes the settings that are sent, and only while the form is off. It can never turn a form on. */
+    public function updateDraft(string $id, array $input): bool
+    {
+        $input = array_intersect_key($input, array_flip(['name', 'origin', 'fields', 'swimlane_id', 'column_id']));
+        if ($input === []) {
+            throw new InvalidArgumentException('Send at least one setting to change.');
+        }
+        return $this->change($id, static function (array $form) use ($input): array {
+            if ($form['enabled']) {
+                throw new InvalidArgumentException('This form is turned on. A person edits it in Settings > Packet.');
+            }
+            return $input + ['name' => $form['name'], 'origin' => $form['origin'], 'fields' => FormDefinition::lines($form['fields'])];
+        });
+    }
+
+    /** @param callable(array): array $edit gets the locked form and returns the settings to change */
+    private function change(string $id, callable $edit): bool
+    {
         $existing = $this->find($id);
         if ($existing === null) {
             return false;
         }
         $projectId = $existing['project_id'];
-        return $this->withProjectLock($projectId, function (array $project) use ($id, $input, $projectId): bool {
+        return $this->withProjectLock($projectId, function (array $project) use ($id, $edit, $projectId): bool {
             $form = $this->lockForm($id);
             if ($form === null || $form['project_id'] !== $projectId) {
                 return false;
             }
+            $input = $edit($form);
             if (array_key_exists('project_id', $input) && $this->coordinate($input, 'project_id') !== $projectId) {
                 throw new InvalidArgumentException('Create a separate form to change its project.');
             }

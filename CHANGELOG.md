@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.2.0 — Unreleased
+
+- `packet_details` lists a project's forms with their ids and inspects one. It shows where submissions go, whether that destination accepts them, the action URL and the example HTML. `inspect` moved here from `packet_admin` without an alias.
+- `packet_admin` can update a draft with `update_draft`. A form that is on cannot be edited over MCP. Turning a form on stays with a person.
+- `packet_disable` turns a form off, for example during a spam attack. The caller repeats the form id to confirm.
+- `create_draft` and `inspect` also return `form_id`, the destination names, `destination_ok`, `action_url`, `example_html` and `settings_url`. The earlier keys are unchanged.
+- `packet_forms` returns at most 50 forms unless you ask for up to 100 with `limit`. Use `offset` for the next page.
+- Read-only tokens can use `packet_forms` and `packet_details`.
+- The MCP tools need McpServer 0.7.0. Packet works the same without McpServer.
+
 ## 1.1.0 — 2026-12-17
 
 - Register Packet tools with McpServer 0.5. Members can validate forms in real time. Administrators can create and inspect drafts.

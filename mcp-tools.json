@@ -1,39 +1,77 @@
 {
     "plugin": "Packet",
-    "version": "1.1.0",
+    "version": "1.2.0",
     "tools": [
         {
             "name": "packet_forms",
-            "description": "List project intake names and enabled state, or dry-run a URL-encoded form body by exact name. Works with drafts. Does not submit, create tasks, or check origin and quotas.",
+            "title": "Packet form checks",
+            "description": "List the Packet website intake forms of a project and whether each is on, or validate a URL-encoded test submission against a form by its exact name. For project members. Works on drafts, creates no task, and does not check the website origin or quotas. Real submissions are ordinary tasks titled with the form's name: find them with search_tasks.",
             "profiles": ["full", "admin"],
+            "readTokens": true,
             "annotations": {"readOnlyHint": true},
             "argumentSchemas": {
                 "project_id": {"type": "integer", "minimum": 1},
                 "name": {"type": "string", "description": "Unique form name in the project."},
-                "body": {"type": "string", "description": "URL-encoded synthetic values such as email=test%40example.org&message=Hello."}
+                "body": {"type": "string", "description": "URL-encoded synthetic values such as email=test%40example.org&message=Hello. At most 16 KiB."},
+                "limit": {"type": "integer", "minimum": 1, "maximum": 100, "description": "Defaults to 50. A full page means there may be more."},
+                "offset": {"type": "integer", "minimum": 0}
             },
             "actions": [
-                {"name": "list", "handler": "listForms", "params": {"required": ["project_id"], "optional": []}, "errors": []},
+                {"name": "list", "handler": "listForms", "params": {"required": ["project_id"], "optional": ["limit", "offset"]}, "errors": []},
                 {"name": "validate", "handler": "validateForm", "params": {"required": ["project_id", "name", "body"], "optional": []}, "errors": []}
             ]
         },
         {
+            "name": "packet_details",
+            "title": "Packet form details",
+            "description": "List Packet website intake forms with their ids, or inspect one form: its website origin, fields and task destination, with the action URL and example HTML to paste into the website. For app admins who belong to the project. When destination_ok is false, submissions are refused until a person reopens the project or picks another destination.",
+            "profiles": ["admin"],
+            "readTokens": true,
+            "annotations": {"readOnlyHint": true},
+            "argumentSchemas": {
+                "project_id": {"type": "integer", "minimum": 1},
+                "form_id": {"type": "string", "description": "From list or packet_admin create_draft."},
+                "limit": {"type": "integer", "minimum": 1, "maximum": 100, "description": "Defaults to 50."},
+                "offset": {"type": "integer", "minimum": 0, "description": "next_offset of the previous page."}
+            },
+            "actions": [
+                {"name": "list", "handler": "listFormDetails", "params": {"required": ["project_id"], "optional": ["limit", "offset"]}, "errors": []},
+                {"name": "inspect", "handler": "inspectForm", "params": {"required": ["project_id", "form_id"], "optional": []}, "errors": []}
+            ]
+        },
+        {
             "name": "packet_admin",
-            "description": "Create a disabled Packet draft or inspect its routing and fields. Requires an app administrator who belongs to the project. Supply both destination IDs or omit both to create or reuse Inbox. Enable manually in Settings > Packet.",
+            "title": "Packet form drafts",
+            "description": "Create a draft Packet website form that is off, or update a draft while it is off. For app admins who belong to the project. To create, give both destination ids, or omit both to create or reuse an Inbox swimlane and a project-wide Inbox column. An update changes only what you send. A person turns the form on at settings_url, and a form that is on cannot be edited here.",
             "profiles": ["admin"],
             "annotations": {"readOnlyHint": false},
             "argumentSchemas": {
                 "project_id": {"type": "integer", "minimum": 1},
-                "form_id": {"type": "string", "description": "The public_id returned by draft creation."},
-                "name": {"type": "string"},
+                "form_id": {"type": "string", "description": "From create_draft or packet_details list."},
+                "name": {"type": "string", "description": "At most 100 bytes. Also the title of every task the form creates."},
                 "origin": {"type": "string", "description": "Exact website origin such as https://example.org."},
-                "fields": {"type": "string", "description": "One field per line, e.g. email|Email|email|required. Types are text, textarea or email. Choose required or optional."},
+                "fields": {"type": "string", "description": "All fields, one per line, at most 16, e.g. email|Email|email|required. Types: text, textarea, email. End with required or optional."},
                 "swimlane_id": {"type": "integer", "minimum": 1},
                 "column_id": {"type": "integer", "minimum": 1}
             },
             "actions": [
                 {"name": "create_draft", "handler": "createDraft", "params": {"required": ["project_id", "name", "origin", "fields"], "optional": ["swimlane_id", "column_id"]}, "errors": []},
-                {"name": "inspect", "handler": "inspectForm", "params": {"required": ["project_id", "form_id"], "optional": []}, "errors": []}
+                {"name": "update_draft", "handler": "updateDraft", "params": {"required": ["project_id", "form_id"], "optional": ["name", "origin", "fields", "swimlane_id", "column_id"]}, "errors": []}
+            ]
+        },
+        {
+            "name": "packet_disable",
+            "title": "Packet form shutdown",
+            "description": "Disable a Packet website form so it stops accepting submissions, for example during a spam attack. It takes effect at once: visitors see that the form is unavailable, and what they typed is not stored. Only a person can turn the form on again, at settings_url. For app admins who belong to the project.",
+            "profiles": ["admin"],
+            "confirm": "form_id",
+            "annotations": {"readOnlyHint": false, "destructiveHint": true},
+            "argumentSchemas": {
+                "project_id": {"type": "integer", "minimum": 1},
+                "form_id": {"type": "string", "description": "From packet_details list."}
+            },
+            "actions": [
+                {"name": "disable", "handler": "disableForm", "params": {"required": ["project_id", "form_id"], "optional": []}, "errors": []}
             ]
         }
     ],

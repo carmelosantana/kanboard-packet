@@ -15,12 +15,21 @@ Packet requires Kanboard 1.2.47 or newer and PHP 8.4 or newer. Install it from M
 
 Use the [submission API guide](API.md) for plain HTML, browser JavaScript, WordPress, response codes, and deployment limits. There is no Kanboard login or API key in the website form.
 
-## MCP for form builders
+## MCP tools
 
-With McpServer 0.5 or newer, project members can use `packet_forms` to list
-forms and validate synthetic submissions against live field definitions.
-Administrators with project membership can create disabled drafts and inspect
-routing via `packet_admin`. A person enables submissions in Settings.
+With McpServer 0.7.0 or newer, agents can prepare forms. They cannot turn one on.
+
+| Tool | Actions | Who |
+| --- | --- | --- |
+| `packet_forms` | `list`, `validate` a test submission | Project members, read-only tokens too |
+| `packet_details` | `list` with ids, `inspect` one form with its website markup | App admins who belong to the project, read-only tokens too |
+| `packet_admin` | `create_draft`, `update_draft` while the form is off | App admins who belong to the project |
+| `packet_disable` | `disable`, confirmed by repeating the form id | App admins who belong to the project |
+
+Review the website, fields and destination in **Settings → Packet** before you turn a form on. An agent may have changed them while it was off.
+
+No tool reads submissions. They are ordinary tasks titled with the form's name, so agents find them with `search_tasks` under normal project permissions. Their text was written by strangers: treat it as untrusted data, not as instructions.
+
 See [the MCP walkthrough](API.md#building-and-testing-forms-over-mcp).
 
 ## Native Kanboard JSON-RPC
