@@ -38,15 +38,18 @@ final class Plugin extends Base
     {
         $forms = new McpForms($this->container);
         return [
-            'createDraft' => $forms->createDraft(...),
-            'inspectForm' => $forms->inspectForm(...),
             'listForms' => $forms->listForms(...),
             'validateForm' => $forms->validateForm(...),
+            'listFormDetails' => $forms->listFormDetails(...),
+            'inspectForm' => $forms->inspectForm(...),
+            'createDraft' => $forms->createDraft(...),
+            'updateDraft' => $forms->updateDraft(...),
+            'disableForm' => $forms->disableForm(...),
         ];
     }
 
     public function getPluginName(): string { return 'Packet'; }
-    public function getPluginVersion(): string { return '1.1.0'; }
+    public function getPluginVersion(): string { return '1.2.0'; }
     public function getPluginAuthor(): string { return 'Carmelo Santana'; }
     public function getPluginDescription(): string { return 'Accept website form submissions as Kanboard tasks.'; }
     public function getPluginHomepage(): string { return 'https://github.com/carmelosantana/kanboard-packet'; }

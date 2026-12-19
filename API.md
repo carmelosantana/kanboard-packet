@@ -125,22 +125,30 @@ The shared application quotas are 10 attempts per source and 60 per form in each
 
 ## Building and testing forms over MCP
 
-Install Packet 1.1 and McpServer 0.5 or newer on the same Kanboard instance.
+Install Packet 1.2 and McpServer 0.7.0 or newer on the same Kanboard instance.
 Create a named read-write MCP token. Use a test project with public sharing
 disabled. The calling account needs direct or group membership.
 
 1. In a client connected to `/mcp/admin`, an app administrator can call
-   `packet_admin` with the following arguments. Keep the returned `public_id`
-   for `inspect`. Omitting both destination IDs creates or reuses Inbox.
+   `packet_admin` with the following arguments. Keep the returned `form_id`.
+   Omitting both destination IDs creates or reuses Inbox.
    To route to existing columns, specify both `swimlane_id` and `column_id`.
 
    ```json
    {"action":"create_draft","project_id":12,"name":"Contact","origin":"https://site.example","fields":"email|Email|email|required\nmessage|Message|textarea|required"}
    ```
 
+   Correct the draft with `update_draft`. Send only what changes. A form that is
+   on refuses the call.
+
+   ```json
+   {"action":"update_draft","project_id":12,"form_id":"<form_id>","origin":"https://www.site.example"}
+   ```
+
 2. On `/mcp` or `/mcp/admin`, a project member can call `packet_forms` with
    `{"action":"list","project_id":12}`. The response includes names and enabled
-   states. Test a synthetic URL-encoded request with the same tool.
+   states, 50 at a time unless you send `limit` and `offset`. Test a synthetic
+   URL-encoded request with the same tool.
 
    ```json
    {"action":"validate","project_id":12,"name":"Contact","body":"email=test%40example.org&message=Hello"}
@@ -151,9 +159,23 @@ disabled. The calling account needs direct or group membership.
    public submission quota. Use a unique name per project. A repeated name
    returns `ambiguous_name`. A populated honeypot returns `honeypot`.
 
-3. An administrator can inspect the settings with `packet_admin` and
-   `{"action":"inspect","project_id":12,"form_id":"<public_id>"}`. Check the
-   destination and origin in **Settings → Packet**, then enable submissions.
-   To test the website, submit from the configured origin with synthetic data
-   and confirm one task appears in the chosen column. This step exercises the
-   origin policy, quota and task creation. Keep MCP credentials out of website code.
+3. An administrator can read the settings with `packet_details` and
+   `{"action":"inspect","project_id":12,"form_id":"<form_id>"}`. The result has
+   the `action_url` and the `example_html` for the website. `destination_ok` is
+   false when the project is closed or shared publicly, or the swimlane is
+   inactive: submissions are then refused with status 503. The `list` action of
+   the same tool finds forms that were made in the browser.
+
+4. A person opens `settings_url`, checks the destination and origin, then
+   enables submissions. To test the website, submit from the configured origin
+   with synthetic data and confirm one task appears in the chosen column. This
+   step exercises the origin policy, quota and task creation. Keep MCP
+   credentials out of website code.
+
+5. To stop a form, for example during a spam attack, an administrator calls
+   `packet_disable` and repeats the form id as `confirm`. Visitors get status
+   404 from then on. Only a person can turn the form on again.
+
+   ```json
+   {"action":"disable","project_id":12,"form_id":"<form_id>","confirm":"<form_id>"}
+   ```
