@@ -7,7 +7,8 @@ namespace Kanboard\Plugin\Packet\Controller;
 use InvalidArgumentException;
 use Kanboard\Controller\BaseController;
 use Kanboard\Core\Controller\AccessForbiddenException;
-use Kanboard\Plugin\Packet\Http\IntakeRouter;
+use Kanboard\Plugin\Packet\Model\EmbedCode;
+use Kanboard\Plugin\Packet\Model\FormDefinition;
 use Kanboard\Plugin\Packet\Model\FormStore;
 use RuntimeException;
 
@@ -50,14 +51,10 @@ final class PacketSettingsController extends BaseController
             return;
         }
 
-        $definitions = $form['fields'];
-        $lines = [];
-        foreach ($definitions as $key => $field) {
-            $lines[] = implode(' | ', [$key, $field['label'], $field['type'], $field['required'] ? 'required' : 'optional']);
-        }
-        $form['fields'] = implode("\n", $lines);
-        $action = $this->helper->url->to(IntakeRouter::CONTROLLER, 'submit', ['plugin' => 'Packet', 'form_id' => $form['public_id']], '', true);
-        $this->formPage($form['project_id'], $form, $action, $this->htmlExample($action, $definitions));
+        $action = (new EmbedCode($this->container))->action($form['public_id']);
+        $example = EmbedCode::html($action, $form['fields']);
+        $form['fields'] = FormDefinition::lines($form['fields']);
+        $this->formPage($form['project_id'], $form, $action, $example);
     }
 
     public function save(): void
@@ -123,25 +120,6 @@ final class PacketSettingsController extends BaseController
             }
         }
         return $choices;
-    }
-
-    private function htmlExample(string $action, array $definitions): string
-    {
-        $escape = static fn (string $value): string => htmlspecialchars($value, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
-        $lines = ['<form method="post" action="'.$escape($action).'" accept-charset="UTF-8">'];
-        foreach ($definitions as $key => $field) {
-            $required = $field['required'] ? ' required' : '';
-            $name = ' name="'.$escape($key).'"';
-            $lines[] = '  <label>'.$escape($field['label']);
-            $lines[] = $field['type'] === 'textarea'
-                ? '    <textarea'.$name.$required.'></textarea>'
-                : '    <input type="'.$field['type'].'"'.$name.$required.'>';
-            $lines[] = '  </label>';
-        }
-        $lines[] = '  <div hidden><input name="_intake_trap" autocomplete="off" tabindex="-1"></div>';
-        $lines[] = '  <button type="submit">Send</button>';
-        $lines[] = '</form>';
-        return implode("\n", $lines);
     }
 
     private function page(string $template, array $values): void

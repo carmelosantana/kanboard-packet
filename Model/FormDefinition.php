@@ -91,6 +91,16 @@ final class FormDefinition
         return $fields;
     }
 
+    /** The line format that fields() reads. */
+    public static function lines(array $fields): string
+    {
+        $lines = [];
+        foreach ($fields as $key => $field) {
+            $lines[] = implode(' | ', [$key, $field['label'], $field['type'], $field['required'] ? 'required' : 'optional']);
+        }
+        return implode("\n", $lines);
+    }
+
     public static function validFieldKey(string $key): bool
     {
         return preg_match('/\A[a-z][a-z0-9_-]{0,39}\z/', $key) === 1;
