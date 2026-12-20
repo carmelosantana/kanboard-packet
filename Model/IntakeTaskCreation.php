@@ -12,6 +12,18 @@ use Throwable;
 
 final class IntakeTaskCreation extends TaskCreationModel
 {
+    public function createForForm(array $form, string $description): int
+    {
+        return $this->create([
+            'project_id' => $form['project_id'],
+            'swimlane_id' => $form['swimlane_id'],
+            'column_id' => $form['column_id'],
+            'creator_id' => 0,
+            'title' => $form['name'],
+            'description' => $description,
+        ]);
+    }
+
     public function create(array $values): int
     {
         $owned = array_intersect_key($values, array_flip(['project_id', 'swimlane_id', 'column_id', 'title', 'description']));

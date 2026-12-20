@@ -39,6 +39,8 @@ final class McpManifestTest extends Base
             'packet_details inspect' => ['required' => ['project_id', 'form_id'], 'optional' => []],
             'packet_admin create_draft' => ['required' => ['project_id', 'name', 'origin', 'fields'], 'optional' => ['swimlane_id', 'column_id']],
             'packet_admin update_draft' => ['required' => ['project_id', 'form_id'], 'optional' => ['name', 'origin', 'fields', 'swimlane_id', 'column_id']],
+            'packet_admin create_resend' => ['required' => ['project_id', 'name'], 'optional' => ['swimlane_id', 'column_id']],
+            'packet_rotate rotate_resend' => ['required' => ['project_id', 'form_id'], 'optional' => []],
             'packet_disable disable' => ['required' => ['project_id', 'form_id'], 'optional' => []],
         ], $actions);
     }
@@ -52,6 +54,7 @@ final class McpManifestTest extends Base
             'packet_forms' => [['full', 'admin'], true, ['readOnlyHint' => true], null],
             'packet_details' => [['admin'], true, ['readOnlyHint' => true], null],
             'packet_admin' => [['admin'], false, ['readOnlyHint' => false], null],
+            'packet_rotate' => [['admin'], false, ['readOnlyHint' => false, 'destructiveHint' => true], 'form_id'],
             'packet_disable' => [['admin'], false, ['readOnlyHint' => false, 'destructiveHint' => true], 'form_id'],
         ], $seen);
         foreach ($tools as $name => $tool) {

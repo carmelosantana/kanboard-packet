@@ -8,7 +8,7 @@ use Kanboard\Core\Plugin\Base;
 use Kanboard\Core\Security\Role;
 use Kanboard\Plugin\Packet\Http\IntakeRouter;
 use Kanboard\Plugin\Packet\Model\IntakeProcedure;
-use Kanboard\Plugin\Packet\Model\McpForms;
+use Kanboard\Plugin\Packet\Model\FormActions;
 
 final class Plugin extends Base
 {
@@ -20,6 +20,8 @@ final class Plugin extends Base
         $this->container['router'] = new IntakeRouter($this->container, $router);
         $this->route->addRoute('form-intake/v1/:form_id', IntakeRouter::CONTROLLER, 'submit', 'Packet');
         $this->applicationAccessMap->add(IntakeRouter::CONTROLLER, 'submit', Role::APP_PUBLIC);
+        $this->route->addRoute('form-intake/resend/emails', IntakeRouter::CONTROLLER, 'resend', 'Packet');
+        $this->applicationAccessMap->add(IntakeRouter::CONTROLLER, 'resend', Role::APP_PUBLIC);
         foreach (['index', 'create', 'edit', 'save'] as $action) {
             $this->applicationAccessMap->add('PacketSettingsController', $action, Role::APP_ADMIN);
         }
@@ -30,13 +32,21 @@ final class Plugin extends Base
         );
         if (isset($this->container['api'])) {
             $procedure = new IntakeProcedure($this->container);
-            $this->api->getProcedureHandler()->withCallback('getFormIntakes', $procedure->getFormIntakes(...));
+            $this->api->getProcedureHandler()->withCallbackArray([
+                'getFormIntakes' => $procedure->getFormIntakes(...),
+                'getPacketForms' => $procedure->getPacketForms(...),
+                'getPacketForm' => $procedure->getPacketForm(...),
+                'validatePacketForm' => $procedure->validatePacketForm(...),
+                'createResendIntake' => $procedure->createResendIntake(...),
+                'rotateResendIntakeToken' => $procedure->rotateResendIntakeToken(...),
+                'disablePacketForm' => $procedure->disablePacketForm(...),
+            ]);
         }
     }
 
     public function getMcpHandlers(): array
     {
-        $forms = new McpForms($this->container);
+        $forms = new FormActions($this->container);
         return [
             'listForms' => $forms->listForms(...),
             'validateForm' => $forms->validateForm(...),
@@ -44,14 +54,16 @@ final class Plugin extends Base
             'inspectForm' => $forms->inspectForm(...),
             'createDraft' => $forms->createDraft(...),
             'updateDraft' => $forms->updateDraft(...),
+            'createResend' => $forms->createResend(...),
+            'rotateResend' => $forms->rotateResend(...),
             'disableForm' => $forms->disableForm(...),
         ];
     }
 
     public function getPluginName(): string { return 'Packet'; }
-    public function getPluginVersion(): string { return '1.2.0'; }
+    public function getPluginVersion(): string { return '1.3.0'; }
     public function getPluginAuthor(): string { return 'Carmelo Santana'; }
-    public function getPluginDescription(): string { return 'Accept website form submissions as Kanboard tasks.'; }
+    public function getPluginDescription(): string { return 'Accept website forms and Resend email submissions as Kanboard tasks.'; }
     public function getPluginHomepage(): string { return 'https://github.com/carmelosantana/kanboard-packet'; }
     public function getPluginLicense(): string { return 'MIT'; }
     public function getCompatibleVersion(): string { return '>=1.2.47'; }

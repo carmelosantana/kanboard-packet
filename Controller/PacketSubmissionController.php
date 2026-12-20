@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Kanboard\Plugin\Packet\Controller;
 
 use Kanboard\Controller\BaseController;
+use Kanboard\Plugin\Packet\Model\ResendService;
 use Kanboard\Plugin\Packet\Model\SubmissionFields;
 use Kanboard\Plugin\Packet\Model\SubmissionService;
 use Throwable;
@@ -37,19 +38,47 @@ final class PacketSubmissionController extends BaseController
     {
         $formId = $this->request->getStringParam('form_id');
         $origin = $this->request->getHeader('Origin');
-        $length = $this->request->getServerVariable('CONTENT_LENGTH');
         return (new SubmissionService($this->container))->handle(
             is_string($formId) ? $formId : '',
             is_string($origin) ? $origin : '',
             $this->request->getServerVariable('CONTENT_TYPE'),
             $this->request->getServerVariable('REMOTE_ADDR'),
-            static function () use ($length): string|false {
-                if (ctype_digit($length) && (int) $length > SubmissionFields::BODY_BYTES) {
-                    return str_repeat(' ', SubmissionFields::BODY_BYTES + 1);
-                }
-                return file_get_contents('php://input', length: SubmissionFields::BODY_BYTES + 1);
-            },
+            $this->readBody(...),
         );
+    }
+
+    private function readBody(): string|false
+    {
+        $length = $this->request->getServerVariable('CONTENT_LENGTH');
+        if (ctype_digit($length) && (int) $length > SubmissionFields::BODY_BYTES) {
+            return str_repeat(' ', SubmissionFields::BODY_BYTES + 1);
+        }
+        return file_get_contents('php://input', length: SubmissionFields::BODY_BYTES + 1);
+    }
+
+    public function resend(): void
+    {
+        $this->response->withHeader('Cache-Control', 'no-store')->withHeader('X-Content-Type-Options', 'nosniff');
+        $result = ResendService::unavailable();
+        if (($this->container['packetSessionFree'] ?? false) === true) {
+            if (!$this->request->isPost()) {
+                $this->response->withHeader('Allow', 'POST');
+                $result = ResendService::error(405, 'method_not_allowed', 'Use POST.');
+            } else {
+                $key = $this->request->getHeader('Idempotency-Key');
+                $result = (new ResendService($this->container))->handle(
+                    $this->request->getHeader('Authorization'),
+                    $this->request->getServerVariable('CONTENT_TYPE'),
+                    $this->request->getServerVariable('REMOTE_ADDR'),
+                    $this->readBody(...),
+                    $key === '' ? null : $key,
+                );
+            }
+        }
+        if (isset($result['retry'])) {
+            $this->response->withHeader('Retry-After', (string) $result['retry']);
+        }
+        $this->response->json($result['body'], $result['status']);
     }
 
     private function renderResult(array $result): void

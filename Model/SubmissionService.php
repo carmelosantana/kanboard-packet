@@ -29,7 +29,7 @@ final class SubmissionService extends Base
         try {
             $store = new FormStore($this->container);
             $form = $store->find($id);
-            if ($form === null || !$form['enabled']) {
+            if ($form === null || FormStore::isResend($form) || !$form['enabled']) {
                 return self::result(404);
             }
             if ($origin !== $form['origin'] || FormDefinition::origin($origin) !== $origin) {
@@ -88,14 +88,7 @@ final class SubmissionService extends Base
                 return self::result(503, $form['origin']);
             }
 
-            $taskId = $creation->create([
-                'project_id' => $form['project_id'],
-                'swimlane_id' => $form['swimlane_id'],
-                'column_id' => $form['column_id'],
-                'creator_id' => 0,
-                'title' => $form['name'],
-                'description' => SubmissionFields::description($form['fields'], $values),
-            ]);
+            $taskId = $creation->createForForm($form, SubmissionFields::description($form['fields'], $values));
             return self::result(202, $form['origin']);
         });
         if ($taskId > 0) {

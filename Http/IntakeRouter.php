@@ -19,7 +19,7 @@ final class IntakeRouter extends Router
     public function dispatch(): void
     {
         $this->delegate->dispatch();
-        if ($this->getPlugin() === 'Packet' && $this->getController() === self::CONTROLLER && $this->getAction() === 'submit') {
+        if ($this->getPlugin() === 'Packet' && $this->getController() === self::CONTROLLER && in_array($this->getAction(), ['submit', 'resend'], true)) {
             ini_set('display_errors', '0');
             // Bootstrap looks up this service after dispatch. Replace it on this route only,
             // even if another plugin resolved and froze the original service at initialization.

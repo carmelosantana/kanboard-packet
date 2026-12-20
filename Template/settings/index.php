@@ -2,7 +2,7 @@
 
 <div data-slot="settings-page" data-layout="split">
     <section data-slot="settings-section" data-own-actions>
-        <header><h3><?= t('Website forms') ?></h3></header>
+        <header><h3><?= t('Forms') ?></h3></header>
         <div data-part="body">
             <?php if ($forms === []): ?>
                 <p><?= t('No forms have been configured.') ?></p>
@@ -17,7 +17,7 @@
                                 ]) ?>
                                 <span data-slot="pill" data-tone="<?= $form['enabled'] ? 'success' : 'neutral' ?>"><?= $form['enabled'] ? t('Enabled') : t('Disabled') ?></span>
                             </div>
-                            <div data-part="meta"><?= $this->text->e($projects[$form['project_id']] ?? '') ?></div>
+                            <div data-part="meta"><?= isset($form['type']) ? 'Resend · ' : '' ?><?= $this->text->e($projects[$form['project_id']] ?? '') ?></div>
                             <div data-part="actions">
                                 <?= $this->url->link(t('Edit'), 'PacketSettingsController', 'edit', [
                                     'plugin' => 'Packet',
@@ -47,6 +47,12 @@
                     <p class="form-help" data-part="desc" id="packet-destination-desc"><?= t('Submissions become tasks in this project.') ?></p>
                     <div data-part="control">
                         <?= $this->form->select('destination', $choices, [], [], ['aria-describedby="packet-destination-desc"']) ?>
+                    </div>
+                </div>
+                <div data-slot="setting" data-width="md">
+                    <?= $this->form->label(t('Form type'), 'type') ?>
+                    <div data-part="control">
+                        <?= $this->form->select('type', ['website' => t('Website'), 'resend' => t('Resend API')]) ?>
                     </div>
                 </div>
                 <div class="form-actions">

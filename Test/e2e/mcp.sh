@@ -59,6 +59,11 @@ $issued = [];
 foreach (['operator' => [Role::APP_ADMIN, $project], 'outside' => [Role::APP_ADMIN, $other], 'member' => [Role::APP_USER, $project]] as $user => [$role, $in]) {
     $id = $container['userModel']->create(['username' => $user, 'password' => 'fixture-'.$user, 'role' => $role]);
     $container['projectUserRoleModel']->addUser($in, $id, Role::PROJECT_MEMBER);
+    if ($user === 'operator') {
+        $personal = bin2hex(random_bytes(32));
+        $container['db']->table('users')->eq('id', $id)->update(['api_access_token' => $personal]);
+        $issued['rpc'] = base64_encode($user.':'.$personal);
+    }
     $issued[$user] = $user.':'.$tokens->issue($id, 'e2e', 'write', null)['token'];
     $issued[$user.'Read'] = $user.':'.$tokens->issue($id, 'e2e read', 'read', null)['token'];
 }

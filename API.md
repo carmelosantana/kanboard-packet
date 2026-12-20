@@ -1,4 +1,6 @@
-# Website form submission API
+# Packet submission API
+
+For server-side email forms, see [Resend email capture](#resend-email-capture). The following website examples use the public, origin-checked endpoint.
 
 Packet sends text from your website to a Kanboard task. An instance administrator creates the intake, sets its allowed website origin, defines its fields, and selects a project, swimlane, and column. Copy the exact action URL from the intake settings and enable the intake when the form is ready.
 
@@ -72,7 +74,7 @@ form.addEventListener("submit", async (event) => {
 
 The form uses URL encoding and a CORS-safelisted `Accept` header. Keep credentials omitted. Packet shares POST responses with the configured origin. Some proxy-level failures can appear to browser JavaScript as network errors. Treat an uncertain response as uncertain because submissions do not have automatic retry deduplication.
 
-## Request contract
+## Website request contract
 
 - Use the versioned `POST` URL from the intake settings. The form ID is a routing identifier intended for the site's HTML. It provides no caller authentication.
 - Send `application/x-www-form-urlencoded` encoded as UTF-8. Send each field at most once. Supported types are text, textarea and email. Textarea values can contain line breaks.
@@ -93,7 +95,7 @@ The form uses URL encoding and a CORS-safelisted `Accept` header. Keep credentia
 | `429 Too Many Requests` | The intake or source exceeded its quota. Follow `Retry-After` when available. |
 | `503 Service Unavailable` | The configured destination or service is unavailable. |
 
-## Deployment checklist
+## Website deployment checklist
 
 - Use HTTPS and enforce a 16 KiB request body limit at your reverse proxy for the intake route. Enforce request rate and timeout limits there as well. Keep PHP-FPM private and align its request parsing limits with the proxy. The built-in per-minute limits add a separate per-form and per-source quota.
 - When a trusted reverse proxy translates the client address, configure your web server to supply the normalized peer address to PHP. Otherwise visitors behind the same proxy can share one source quota. The plugin uses the server-provided peer address.
@@ -179,3 +181,72 @@ disabled. The calling account needs direct or group membership.
    ```json
    {"action":"disable","project_id":12,"form_id":"<form_id>","confirm":"<form_id>"}
    ```
+
+## Resend email capture
+
+Use this endpoint for a server-side contact form that currently calls [Resend Send Email](https://resend.com/docs/api-reference/emails/send-email). **Packet creates a Kanboard task and sends no email to the recipients.** Keep delivery of password resets, receipts and other transactional mail on a separate client.
+
+### Provision a form
+
+Choose one setup path. Set Kanboard's application URL to the externally reachable HTTPS address first. Use an active project with public sharing disabled.
+
+- **Settings → Packet**. Select a project and **Resend API**, then **Configure form**. Choose the task title and destination, then select **Create form**.
+- **MCP**. An app admin with project membership and a named write token calls `packet_admin` on `/mcp/admin` with `{"action":"create_resend","project_id":12,"name":"Website leads"}`. Use both `swimlane_id` and `column_id` for an existing destination. Omit both to create or reuse Inbox.
+- **JSON-RPC**. An app admin in the project calls `jsonrpc.php` with their username and personal API token over HTTP Basic. Omit both destination IDs for Inbox, or pass `swimlaneId` and `columnId` together.
+
+```json
+{"jsonrpc":"2.0","id":1,"method":"createResendIntake","params":{"projectId":12,"name":"Website leads"}}
+```
+
+A successful creation returns an **active** intake with `form_id`, `settings_url`, `action_url`, `base_url` and a one-time `token`. Invalid settings return `created: false` with an error. Save the Packet token directly in server-side secret storage. Creation and rotation responses contain the secret, so use a trusted client and exclude those results from transcripts and logs. Never put a real Resend key, personal API token or MCP token in a submission.
+
+### Switch the endpoint and key
+
+For HTTP, replace the entire Send Email URL with `action_url` and use the Packet token as the bearer key. With URL rewriting enabled, the path is `/form-intake/resend/emails`. Otherwise use the exact query-string URL returned by Packet. Forward `Authorization` and `Idempotency-Key` to PHP. If you use the dedicated website proxy above, add a separate exact location for this path with the same body and rate limits.
+
+```sh
+curl -i "$PACKET_ACTION_URL" \
+  -H "Authorization: Bearer $PACKET_TOKEN" \
+  -H 'Content-Type: application/json' \
+  -H 'Idempotency-Key: lead/123' \
+  --data '{"from":"Website <forms@example.org>","to":["sales@example.org"],"reply_to":"visitor@example.org","subject":"Request a quote","text":"Please call tomorrow."}'
+```
+
+For [Node SDK versions with a baseUrl option](https://github.com/resend/resend-node/blob/main/src/resend.ts), use the returned `base_url`, which ends in `/form-intake/resend`. The SDK appends `/emails`. If `base_url` is null, use raw HTTP or enable URL rewriting. Check your installed SDK supports overriding the base URL before sending a Packet token.
+
+```js
+import { Resend } from 'resend';
+
+const leads = new Resend(process.env.PACKET_TOKEN, { baseUrl: process.env.PACKET_BASE_URL });
+const { data, error } = await leads.emails.send({
+  from: 'Website <forms@example.org>',
+  to: 'sales@example.org',
+  replyTo: 'visitor@example.org',
+  subject: 'Request a quote',
+  html: '<p>Please call tomorrow.</p>',
+}, { idempotencyKey: 'lead/123' });
+```
+
+### Supported requests
+
+- POST one UTF-8 JSON object, at most 16 KiB, with `from`, `to`, a nonempty single-line `subject` and `text` or `html`. Use one address or `Name <address>` for `from`. Each of `to`, `cc`, `bcc` and `reply_to` accepts a string or up to 50 addresses. At least one To recipient is required.
+- The token selects the destination. Multiple recipients create one task. The form name becomes its title. The description includes From, To, Cc, Reply to, subject, optional `tags` (name/value pairs) and the message. Packet prefers plain text and extracts text from HTML as a fallback. It omits blind recipients and custom `headers` from the task. Treat all message content as untrusted.
+- A successful commit returns HTTP 200 and `{"id":"<uuid>"}`. The opaque receipt does not support delivery tracking. Batch sends, attachments, hosted templates, scheduling, other unknown fields and other Resend endpoints are outside this adapter.
+- Use a unique [Idempotency-Key](https://resend.com/docs/dashboard/emails/idempotency-keys) per submission, up to 256 printable ASCII characters. Within 24 hours, the same form, key and identical JSON bytes return the original receipt. Changing the body returns 409. Concurrent retries wait for the first transaction. Without a key, each successful POST creates a task. Expired receipts are pruned on the next keyed send to the form.
+- JSON errors include `statusCode`, `name` and `message`. Expect 400 for malformed JSON or an invalid retry key, 401 for missing, invalid or disabled credentials, 405 for a wrong method, 413 for size, 415 for content type, 422 for invalid or unsupported messages, 429 with `Retry-After` for quota, and 503 for unavailable routing or storage. The website limits of 10 attempts per source and 60 per form per minute apply after authentication, including retries.
+
+### Manage and test externally
+
+| Operation | MCP tool and action | JSON-RPC method |
+| --- | --- | --- |
+| Find form IDs | `packet_details list` | `getPacketForms` |
+| Read endpoints and routing without credentials | `packet_details inspect` | `getPacketForm` |
+| Check a synthetic JSON string without creating a task or consuming quota | `packet_forms validate` | `validatePacketForm` |
+| Replace a lost or compromised token immediately | `packet_rotate rotate_resend` | `rotateResendIntakeToken` |
+| Stop submissions | `packet_disable disable` | `disablePacketForm` |
+
+Use `project_id` and `form_id` on MCP, or `projectId` and `formId` on JSON-RPC. Listing takes the project and optional pagination. Validation takes the project, unique form `name` and `body` string. Members can validate. Other operations in the table require an app admin in the project. MCP reads accept read-only tokens. For either MCP write in the table, repeat `form_id` as `confirm`. Rotation preserves the enabled state. Only a person can re-enable a disabled form in Settings.
+
+```json
+{"action":"validate","project_id":12,"name":"Website leads","body":"{\"from\":\"a@example.org\",\"to\":\"b@example.org\",\"subject\":\"Test\",\"text\":\"Hello\"}"}
+```

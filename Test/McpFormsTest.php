@@ -33,6 +33,7 @@ final class McpFormsTest extends Base
         parent::setUp();
         require_once __DIR__.'/../Schema/'.ucfirst(DB_DRIVER).'.php';
         \Kanboard\Plugin\Packet\Schema\version_1($this->container['db']->getConnection());
+        \Kanboard\Plugin\Packet\Schema\version_2($this->container['db']->getConnection());
         $plugin = new Plugin($this->container);
         $plugin->initialize();
         $this->handlers = $plugin->getMcpHandlers();
@@ -60,6 +61,7 @@ final class McpFormsTest extends Base
         $reads = ['listForms', 'validateForm'];
         $project = ['project_id' => $this->project];
         $form = $project + ['form_id' => $this->form];
+        $resend = $this->forms->createResend($project + ['name' => 'Email'], true);
         $calls = [
             'listForms' => $project,
             'validateForm' => $project + ['name' => 'Contact', 'body' => 'email=a%40example.org'],
@@ -67,6 +69,8 @@ final class McpFormsTest extends Base
             'inspectForm' => $form,
             'createDraft' => $project + ['name' => 'New', 'origin' => self::ORIGIN, 'fields' => self::FIELDS],
             'updateDraft' => $form + ['name' => 'Renamed'],
+            'createResend' => $project + ['name' => 'Mail'],
+            'rotateResend' => $project + ['form_id' => $resend['form_id']],
             'disableForm' => $form,
         ];
         self::assertSame(array_keys($calls), array_keys($this->handlers));
@@ -302,16 +306,20 @@ final class McpFormsTest extends Base
     }
 
     // Kills: any handler that passes an enabled argument on.
-    public function testNoHandlerTurnsAFormOn(): void
+    public function testNoHandlerTurnsAnExistingFormOn(): void
     {
         $args = ['project_id' => $this->project, 'form_id' => $this->form, 'name' => 'Contact', 'origin' => self::ORIGIN,
             'fields' => self::FIELDS, 'body' => 'email=a%40example.org', 'enabled' => true, 'limit' => 5];
-        foreach ($this->handlers as $handler) {
-            $handler($args);
-            $handler(['enabled' => '1'] + $args);
-            $handler(['enabled' => 1] + $args);
+        $mail = $this->forms->createResend($args, true);
+        $this->forms->update($mail['form_id'], ['enabled' => false]);
+        foreach ($this->handlers as $action => $handler) {
+            $target = $action === 'rotateResend' ? ['form_id' => $mail['form_id']] + $args : $args;
+            foreach ([true, '1', 1] as $enabled) {
+                $handler(['enabled' => $enabled] + $target);
+                self::assertFalse($this->forms->find($mail['form_id'])['enabled']);
+                self::assertSame(0, $this->container['db']->table(FormStore::TABLE)->isNull('resend_token_hash')->eq('enabled', 1)->count());
+            }
         }
-        self::assertSame(0, $this->container['db']->table(FormStore::TABLE)->eq('enabled', 1)->count());
     }
 
     // Kills: a read that writes, which a read-only token could then reach.
@@ -415,5 +423,35 @@ final class McpFormsTest extends Base
     {
         return array_map(fn (string $table): array => $this->container['db']->table($table)->findAll(),
             ['packet_forms', 'packet_rate_limits', 'swimlanes', 'columns', 'tasks', 'projects', 'settings']);
+    }
+
+    public function testAgentsCanSetUpAndRotateResendWithoutExposingCredentialsOnReads(): void
+    {
+        $project = ['project_id' => $this->project];
+        self::assertArrayHasKey('createResend', $this->handlers);
+        $created = $this->handlers['createResend']($project + ['name' => 'Leads']);
+        $args = $project + ['form_id' => $created['form_id']];
+        self::assertSame('resend', $created['type']);
+        self::assertTrue($created['enabled']);
+        self::assertArrayNotHasKey('example_html', $created);
+        self::assertStringContainsString('resend', $created['action_url']);
+        $token = $created['token'];
+        unset($created['token']);
+        self::assertSame($created, $this->handlers['inspectForm']($args));
+        self::assertArrayNotHasKey('resend_token_hash', $created);
+        self::assertSame('resend', $this->handlers['listFormDetails']($project)['forms'][1]['type']);
+        $input = $project + ['name' => 'Leads'];
+        self::assertTrue($this->handlers['validateForm']($input + ['body' => '{"from":"from@example.org","to":"to@example.org","subject":"Hi","text":"Hello"}'])['valid']);
+        self::assertFalse($this->handlers['validateForm']($input + ['body' => '{}'])['valid']);
+        self::assertSame(0, $this->container['db']->table('tasks')->count());
+        $replacement = $this->handlers['rotateResend']($args);
+        self::assertNull($this->forms->authenticatedResend($token));
+        self::assertNotNull($this->forms->authenticatedResend($replacement['token']));
+        self::assertFalse($this->allowed('rotateResend', ['project_id' => $this->other] + $args));
+        $this->handlers['disableForm']($args);
+        self::assertNull($this->forms->authenticatedResend($replacement['token']));
+        $this->login('builder', Role::APP_USER, Role::PROJECT_MANAGER);
+        self::assertFalse($this->allowed('createResend', $input));
+        self::assertFalse($this->allowed('rotateResend', $args));
     }
 }

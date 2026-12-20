@@ -39,14 +39,14 @@ async function refused(pattern, ...args) {
 }
 
 // What each credential sees.
-const ALL = ['packet_admin', 'packet_details', 'packet_disable', 'packet_forms'];
+const ALL = ['packet_admin', 'packet_details', 'packet_disable', 'packet_forms', 'packet_rotate'];
 for (const [who, path, names] of [['operator', 'mcp/admin', ALL], ['operatorRead', 'mcp/admin', ['packet_details', 'packet_forms']],
     ['member', 'mcp', ['packet_forms']], ['memberRead', 'mcp', ['packet_forms']]]) {
     const tools = (await rpc(who, path, 'tools/list')).result.tools.filter(tool => tool.name.startsWith('packet_'));
     assert.deepEqual(tools.map(tool => tool.name).sort(), names, who);
     for (const tool of tools) {
         assert.equal(tool.annotations.readOnlyHint, ['packet_details', 'packet_forms'].includes(tool.name));
-        assert.equal(tool.annotations.destructiveHint, tool.name === 'packet_disable');
+        assert.equal(tool.annotations.destructiveHint, ['packet_disable', 'packet_rotate'].includes(tool.name));
         const bytes = Buffer.byteLength(JSON.stringify(tool.inputSchema));
         assert.ok(bytes < 5000, tool.name);
         if (who === 'operator') {
@@ -54,7 +54,7 @@ for (const [who, path, names] of [['operator', 'mcp/admin', ALL], ['operatorRead
         }
     }
 }
-console.log('PASS tools/list: 4 tools for an admin, 2 reads for a read-only admin token, 1 for a member');
+console.log('PASS tools/list: 5 tools for an admin, 2 reads for a read-only admin token, 1 for a member');
 
 const website = createServer((_request, response) => {
     response.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
@@ -151,6 +151,67 @@ try {
     assert.equal((await ok('operator', 'packet_details', { action: 'list', offset: 1 })).forms[0].form_id, form.form_id);
     assert.equal((await ok('operator', 'packet_details', { action: 'inspect', form_id: listed.forms[0].form_id })).name, 'By hand');
     console.log('PASS packet_details lists and inspects a form made in the browser');
+    const mail = await ok('operator', 'packet_admin', { action: 'create_resend', name: 'Leads' });
+    assert.ok(mail.token?.startsWith('pkt_'));
+    assert.equal(mail.action_url, board + 'form-intake/resend/emails');
+    assert.equal(mail.action_url, mail.base_url + '/emails');
+    const message = JSON.stringify({from: 'Contact <from@example.org>', to: ['leads@example.org'], subject: 'Info', html: '<p>Call me</p>'});
+    assert.equal((await ok('member', 'packet_forms', { action: 'validate', name: 'Leads', body: message }, 'mcp')).valid, true);
+    const post = async (token, status) => {
+        const response = await fetch(mail.action_url, {
+            method: 'POST', body: message, headers: {Authorization: 'Bearer ' + token, 'Content-Type': 'application/json', 'Idempotency-Key': 'lead/123'},
+        });
+        assert.equal(response.status, status);
+        assert.equal(response.headers.has('set-cookie'), false);
+        return response.json();
+    };
+    const receipt = await post(mail.token, 200);
+    assert.ok(receipt.id);
+    assert.deepEqual(await post(mail.token, 200), receipt);
+    const target = {form_id: mail.form_id};
+    const details = await ok('operatorRead', 'packet_details', { action: 'inspect', ...target });
+    assert.ok(!('token' in details) && !('resend_token_hash' in details));
+    await refused(/confirm/, 'operator', 'packet_rotate', { action: 'rotate_resend', ...target });
+    const rotated = await ok('operator', 'packet_rotate', { action: 'rotate_resend', ...target, confirm: mail.form_id });
+    await post(mail.token, 401);
+    assert.deepEqual(await post(rotated.token, 200), receipt);
+    await ok('operator', 'packet_disable', { action: 'disable', ...target, confirm: mail.form_id });
+    await post(rotated.token, 401);
+    console.log('PASS Resend MCP setup, POST, retry, read-only inspection, rotation and disable');
+
+    const api = async (method, params) => {
+        const reply = await fetch(new URL('jsonrpc.php', board), {
+            method: 'POST', headers: {Authorization: 'Basic ' + tokens.rpc, 'Content-Type': 'application/json'},
+            body: JSON.stringify({jsonrpc: '2.0', id: ++id, method, params: {projectId: project, ...params}}),
+        });
+        const data = await reply.json();
+        assert.equal(data.error, undefined);
+        return data.result;
+    };
+    const created = await api('createResendIntake', {name: 'RPC Mail'});
+    await post(created.token, 200);
+    assert.equal((await api('getPacketForm', {formId: created.form_id})).enabled, true);
+    assert.equal((await api('disablePacketForm', {formId: created.form_id})).enabled, false);
+    await post(created.token, 401);
+    console.log('PASS personal JSON-RPC setup, inspect, send and disable');
+
+    await admin.goto(mail.settings_url);
+    assert.equal(await admin.getByLabel('Resend POST URL').count(), 1);
+    assert.equal(await admin.getByLabel('Resend POST URL').inputValue(), mail.action_url);
+    assert.equal(await admin.getByLabel('Example HTML').count(), 0);
+    await admin.getByLabel('Accept submissions').check();
+    await admin.getByRole('button', { name: 'Save form' }).click();
+    await admin.getByText('Form settings saved.').waitFor();
+    await post(rotated.token, 200);
+    await admin.getByText('Back to forms').click();
+    await admin.getByLabel('Form type').selectOption('resend');
+    await admin.getByRole('button', {name: 'Configure form'}).click();
+    await admin.getByLabel('Form name').fill('Manual');
+    await admin.getByLabel('Routing').selectOption('inbox');
+    await admin.getByRole('button', { name: 'Create form' }).click();
+    const manual = await admin.getByLabel('Server token').inputValue();
+    await post(manual, 200);
+    console.log('PASS Resend settings show the endpoint, allow reactivation and issue a working token');
 } finally {
     await browser.close();
     website.close();

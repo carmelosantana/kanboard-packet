@@ -1,18 +1,18 @@
 {
     "plugin": "Packet",
-    "version": "1.2.0",
+    "version": "1.3.0",
     "tools": [
         {
             "name": "packet_forms",
             "title": "Packet form checks",
-            "description": "List the Packet website intake forms of a project and whether each is on, or validate a URL-encoded test submission against a form by its exact name. A list returns 50 forms at a time: after a full page, ask again with offset. For project members. Works on drafts, creates no task, and does not check the website origin or quotas. Real submissions are ordinary tasks titled with the form's name: find them with search_tasks.",
+            "description": "List the Packet forms of a project and whether each is on, or validate synthetic website fields or Resend JSON against a form by its exact name. A list returns 50 forms at a time: after a full page, ask again with offset. For project members. Works on drafts, creates no task, and does not check the website origin or quotas. Real submissions are ordinary tasks titled with the form's name: find them with search_tasks.",
             "profiles": ["full", "admin"],
             "readTokens": true,
             "annotations": {"readOnlyHint": true},
             "argumentSchemas": {
                 "project_id": {"type": "integer", "minimum": 1},
                 "name": {"type": "string", "description": "Unique form name in the project."},
-                "body": {"type": "string", "description": "URL-encoded synthetic values such as email=test%40example.org&message=Hello. At most 16 KiB."},
+                "body": {"type": "string", "description": "URL-encoded website values or a Resend JSON object as a string. Synthetic data only, at most 16 KiB."},
                 "limit": {"type": "integer", "minimum": 1, "maximum": 100, "description": "Defaults to 50. A full page means there may be more."},
                 "offset": {"type": "integer", "minimum": 0}
             },
@@ -24,7 +24,7 @@
         {
             "name": "packet_details",
             "title": "Packet form details",
-            "description": "List Packet website intake forms with their ids, or inspect one form: its website origin, fields and task destination, with the action URL and example HTML to paste into the website. For app admins who belong to the project. When destination_ok is false, submissions are refused until a person reopens the project or picks another destination.",
+            "description": "List Packet forms with ids or inspect the destination and connection details of one form. Website forms include example HTML and Resend forms include a POST URL and SDK base URL when available. For app admins who belong to the project. When destination_ok is false, submissions are refused until a person reopens the project or picks another destination.",
             "profiles": ["admin"],
             "readTokens": true,
             "annotations": {"readOnlyHint": true},
@@ -41,8 +41,8 @@
         },
         {
             "name": "packet_admin",
-            "title": "Packet form drafts",
-            "description": "Create a draft Packet website form that is off, or update a draft while it is off. For app admins who belong to the project. To create, give both destination ids, or omit both to create or reuse an Inbox swimlane and a project-wide Inbox column. An update changes only what you send. A person turns the form on at settings_url, and a form that is on cannot be edited here.",
+            "title": "Packet form setup",
+            "description": "Create or update a disabled Packet website draft, or use create_resend for an immediately active server intake that captures email as tasks without sending mail. Resend returns a private token once, so save it server-side and keep it out of chat and websites. For app admins in the project. Supply both destination ids or omit both to create or reuse Inbox. A person enables website forms at settings_url.",
             "profiles": ["admin"],
             "annotations": {"readOnlyHint": false},
             "argumentSchemas": {
@@ -56,13 +56,29 @@
             },
             "actions": [
                 {"name": "create_draft", "handler": "createDraft", "params": {"required": ["project_id", "name", "origin", "fields"], "optional": ["swimlane_id", "column_id"]}, "errors": []},
-                {"name": "update_draft", "handler": "updateDraft", "params": {"required": ["project_id", "form_id"], "optional": ["name", "origin", "fields", "swimlane_id", "column_id"]}, "errors": []}
+                {"name": "update_draft", "handler": "updateDraft", "params": {"required": ["project_id", "form_id"], "optional": ["name", "origin", "fields", "swimlane_id", "column_id"]}, "errors": []},
+                {"name": "create_resend", "handler": "createResend", "params": {"required": ["project_id", "name"], "optional": ["swimlane_id", "column_id"]}, "errors": []}
+            ]
+        },
+        {
+            "name": "packet_rotate",
+            "title": "Packet token rotation",
+            "description": "Rotate the server token for a Packet Resend form and immediately invalidate the previous token. Repeat form_id as confirm and save the new token in server-side secret storage because it is returned only once. This leaves the enabled state unchanged. For app administrators in the project.",
+            "profiles": ["admin"],
+            "confirm": "form_id",
+            "annotations": {"readOnlyHint": false, "destructiveHint": true},
+            "argumentSchemas": {
+                "project_id": {"type": "integer", "minimum": 1},
+                "form_id": {"type": "string", "description": "From packet_details list."}
+            },
+            "actions": [
+                {"name": "rotate_resend", "handler": "rotateResend", "params": {"required": ["project_id", "form_id"], "optional": []}, "errors": []}
             ]
         },
         {
             "name": "packet_disable",
             "title": "Packet form shutdown",
-            "description": "Disable a Packet website form so it stops accepting submissions, for example during a spam attack. It takes effect at once: visitors see that the form is unavailable, and what they typed is not stored. Only a person can turn the form on again, at settings_url. For app admins who belong to the project.",
+            "description": "Disable a Packet website or Resend form so it stops accepting submissions, for example during a spam attack. It takes effect at once: website submissions and bearer tokens are refused. Only a person can turn the form on again, at settings_url. For app admins who belong to the project.",
             "profiles": ["admin"],
             "confirm": "form_id",
             "annotations": {"readOnlyHint": false, "destructiveHint": true},

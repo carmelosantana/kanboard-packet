@@ -8,8 +8,8 @@ use InvalidArgumentException;
 use JsonRPC\Exception\AccessDeniedException;
 use Kanboard\Core\Base;
 
-/** McpServer has already authenticated a named token. These callbacks are not JSON-RPC methods. */
-final class McpForms extends Base
+/** Shared actions after transport authentication. Check role and project on every call. */
+final class FormActions extends Base
 {
     public function listForms(array $args): array
     {
@@ -22,6 +22,9 @@ final class McpForms extends Base
         $matches = array_values(array_filter($forms, static fn (array $form): bool => $form['name'] === $args['name']));
         if (count($matches) !== 1) {
             return ['valid' => false, 'errors' => ['_form' => $matches ? 'ambiguous_name' : 'not_found']];
+        }
+        if (FormStore::isResend($matches[0])) {
+            return ResendMessage::validate($args['body']);
         }
         try {
             $posted = SubmissionFields::decode($args['body']);
@@ -45,7 +48,7 @@ final class McpForms extends Base
                 'form_id' => $form['public_id'],
                 'name' => $form['name'],
                 'enabled' => $form['enabled'],
-                'origin' => $form['origin'],
+                ...(FormStore::isResend($form) ? ['type' => 'resend'] : ['origin' => $form['origin']]),
             ], array_slice($forms, 0, $limit)),
             'next_offset' => count($forms) > $limit ? $offset + $limit : null,
         ];
@@ -57,14 +60,18 @@ final class McpForms extends Base
         $lane = $this->swimlaneModel->getById($form['swimlane_id']) ?? [];
         $column = $this->columnModel->getById($form['column_id']) ?? [];
         $embed = new EmbedCode($this->container);
-        $action = $embed->action($form['public_id']);
+        if (FormStore::isResend($form)) {
+            $connection = $embed->resend();
+        } else {
+            $action = $embed->action($form['public_id']);
+            $connection = ['action_url' => $action, 'example_html' => EmbedCode::html($action, $form['fields'])];
+        }
         return $form + [
             'form_id' => $form['public_id'],
             'swimlane' => (int) ($lane['project_id'] ?? 0) === $form['project_id'] ? $lane['name'] : null,
             'column' => (int) ($column['project_id'] ?? 0) === $form['project_id'] ? $column['title'] : null,
             'destination_ok' => (new FormStore($this->container))->destination($form['project_id'], $form['swimlane_id'], $form['column_id']),
-            'action_url' => $action,
-            'example_html' => EmbedCode::html($action, $form['fields']),
+            ...$connection,
             'settings_url' => $this->settingsUrl($form['public_id']),
         ];
     }
@@ -89,6 +96,25 @@ final class McpForms extends Base
             throw new AccessDeniedException();
         }
         return $this->inspectForm($args);
+    }
+
+    public function createResend(array $args): array
+    {
+        $project = $this->adminProject($args);
+        $inbox = !isset($args['swimlane_id']) && !isset($args['column_id']);
+        try {
+            $issued = (new FormStore($this->container))->createResend($args, $inbox);
+        } catch (InvalidArgumentException $error) {
+            return ['created' => false, 'error' => $error->getMessage()];
+        }
+        return ['token' => $issued['token']] + $this->inspectForm(['project_id' => $project, 'form_id' => $issued['form_id']]);
+    }
+
+    public function rotateResend(array $args): array
+    {
+        $form = $this->form($args);
+        $token = (new FormStore($this->container))->rotateResend($form['public_id']);
+        return ['token' => $token] + $this->inspectForm($args);
     }
 
     public function disableForm(array $args): array

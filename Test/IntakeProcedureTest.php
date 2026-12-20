@@ -32,7 +32,7 @@ final class IntakeProcedureTest extends Base
         ], true);
     }
 
-    public function testRegistersOnlyTheIntakeReadProcedure(): void
+    public function testRegistersTheIntakeProcedures(): void
     {
         $handler = new class extends ProcedureHandler {
             public function names(): array
@@ -42,7 +42,10 @@ final class IntakeProcedureTest extends Base
         };
         $this->container['api'] = new Server(procedureHandler: $handler);
         (new Plugin($this->container))->initialize();
-        self::assertSame(['getFormIntakes'], $handler->names());
+        self::assertSame([
+            'getFormIntakes', 'getPacketForms', 'getPacketForm', 'validatePacketForm',
+            'createResendIntake', 'rotateResendIntakeToken', 'disablePacketForm',
+        ], $handler->names());
     }
 
     public function testDirectAndGroupMembersReceiveOnlyTheDocumentedKeys(): void
@@ -161,5 +164,26 @@ final class IntakeProcedureTest extends Base
         $api->method('getPassword')->willReturn($password);
         $this->container['api'] = $api;
         return $id;
+    }
+
+    public function testPersonalAdminTokenCanManageResendIntakes(): void
+    {
+        \Kanboard\Plugin\Packet\Schema\version_2($this->container['db']->getConnection());
+        $admin = $this->authenticate('operator', role: Role::APP_ADMIN);
+        $this->container['projectUserRoleModel']->addUser($this->project, $admin, Role::PROJECT_MEMBER);
+        $api = new IntakeProcedure($this->container);
+        self::assertTrue(method_exists($api, 'createResendIntake'));
+        $created = $api->createResendIntake($this->project, 'Leads');
+        $id = $created['form_id'];
+        self::assertTrue($created['enabled']);
+        self::assertCount(2, $api->getPacketForms($this->project)['forms']);
+        self::assertArrayNotHasKey('token', $api->getPacketForm($this->project, $id));
+        self::assertTrue($api->validatePacketForm($this->project, 'Leads', '{"from":"a@example.org","to":"b@example.org","subject":"Hi","text":"Hello"}')['valid']);
+        self::assertNotSame($created['token'], $api->rotateResendIntakeToken($this->project, $id)['token']);
+        self::assertFalse($api->disablePacketForm($this->project, $id)['enabled']);
+        $member = $this->authenticate('other');
+        $this->container['projectUserRoleModel']->addUser($this->project, $member, Role::PROJECT_MANAGER);
+        $this->expectException(AccessDeniedException::class);
+        $api->createResendIntake($this->project, 'Blocked');
     }
 }

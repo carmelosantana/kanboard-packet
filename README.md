@@ -6,7 +6,13 @@ Packet accepts submissions from your website and creates ordinary Kanboard tasks
 
 Packet requires Kanboard 1.2.47 or newer and PHP 8.4 or newer. Install it from ModMenu or unpack the release into the Kanboard plugins directory as `Packet`. Harbor is optional.
 
-## Set up a form
+## Capture a Resend message as a task
+
+In **Settings → Packet**, choose **Resend API**, name the form and choose its destination. The form is live immediately. Save the server token shown once. Replace the contact form backend's Resend endpoint and key with the Packet URL and token. Each accepted message becomes one task. **Packet does not send email.** Keep a separate mail client for password resets and receipts.
+
+See [Resend setup and agent examples](API.md#resend-email-capture) and the [provider comparison and SMTP design](RESEARCH.md).
+
+## Set up a website form
 
 1. Open **Settings → Packet** as a Kanboard instance administrator.
 2. Choose an active project with public sharing disabled. Select an existing swimlane and column, or choose **Create or reuse Inbox**. Kanboard columns span the full project.
@@ -17,13 +23,14 @@ Use the [submission API guide](API.md) for plain HTML, browser JavaScript, WordP
 
 ## MCP tools
 
-With McpServer 0.7.0 or newer, agents can prepare forms. They cannot turn one on.
+With McpServer 0.7.0 or newer, agents can prepare website drafts and provision active, token-protected Resend forms. Only a person can enable an existing disabled form.
 
 | Tool | Actions | Who |
 | --- | --- | --- |
 | `packet_forms` | `list`, `validate` a test submission | Project members, read-only tokens too |
-| `packet_details` | `list` with ids, `inspect` one form with its website markup | App admins who belong to the project, read-only tokens too |
-| `packet_admin` | `create_draft`, `update_draft` while the form is off | App admins who belong to the project |
+| `packet_details` | `list` with ids, `inspect` markup or server endpoints | App admins who belong to the project, read-only tokens too |
+| `packet_admin` | `create_draft`, `update_draft` while off, `create_resend` for immediate capture | App admins who belong to the project |
+| `packet_rotate` | `rotate_resend`, confirmed by repeating the form id | App admins who belong to the project |
 | `packet_disable` | `disable`, confirmed by repeating the form id | App admins who belong to the project |
 
 Review the website, fields and destination in **Settings → Packet** before you turn a form on. An agent may have changed them while it was off.
@@ -34,11 +41,17 @@ See [the MCP walkthrough](API.md#building-and-testing-forms-over-mcp).
 
 ## Native Kanboard JSON-RPC
 
-Read submission content using Kanboard's existing task procedures and permissions. The Packet method below requires an active user's personal API token and direct or group membership in the requested project.
+Read submission content using Kanboard's existing task procedures and permissions. Packet methods require an active user's personal API token and direct or group membership in the requested project.
 
 | JSON-RPC method | Parameters | Returns |
 | --- | --- | --- |
 | `getFormIntakes` | `projectId`, a positive project ID | Each configured intake's `name` and `enabled` state. Submission content, public IDs, origins, field definitions, and quotas are omitted. |
+| `validatePacketForm` | `projectId`, `name`, `body` | Synthetic validation result without creating a task. |
+| `getPacketForms` | `projectId`, optional `limit`, `offset` | Admin only. Form IDs and settings summaries with the next offset. |
+| `getPacketForm` | `projectId`, `formId` | Admin only. Destination and connection details without secrets. |
+| `createResendIntake` | `projectId`, `name`, optional `swimlaneId` and `columnId` | Admin only. Active Resend form with a one-time token. |
+| `rotateResendIntakeToken` | `projectId`, `formId` | Admin only. New token, immediately replacing the old one. |
+| `disablePacketForm` | `projectId`, `formId` | Admin only. Disabled form status. |
 
 ## License
 

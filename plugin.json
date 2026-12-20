@@ -1,7 +1,7 @@
 {
     "name": "Packet",
-    "description": "Accept website form submissions as Kanboard tasks.",
-    "version": "1.2.0",
+    "description": "Accept website forms and Resend email submissions as Kanboard tasks.",
+    "version": "1.3.0",
     "author": "Carmelo Santana",
     "license": "MIT",
     "homepage": "https://github.com/carmelosantana/kanboard-packet",
@@ -17,7 +17,7 @@
         {
             "plugin": "McpServer",
             "min_version": "0.7.0",
-            "reason": "Lets agents prepare forms and website markup. Turning a form on stays with a person."
+            "reason": "Lets agents prepare website drafts and configure Resend intakes."
         }
     ]
 }

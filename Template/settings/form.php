@@ -1,4 +1,7 @@
-<?php $editing = isset($values['public_id']); ?>
+<?php
+$editing = isset($values['public_id']);
+$resend = ($values['type'] ?? '') === 'resend';
+?>
 <div class="page-header">
     <h2><?= $editing ? t('Edit form') : t('Create form') ?> · <?= $this->text->e($projectName) ?></h2>
 </div>
@@ -9,7 +12,8 @@
         <?= $this->form->hidden('project_id', $values) ?>
         <?= $this->form->hidden('public_id', $values) ?>
         <section data-slot="settings-section" data-own-actions>
-            <header><h3><?= t('Website') ?></h3></header>
+            <?php if ($resend): ?><input type="hidden" name="type" value="resend"><?php endif ?>
+            <header><h3><?= $resend ? t('Resend API') : t('Website') ?></h3></header>
             <div data-part="body">
                 <div data-slot="setting" data-width="md">
                     <?= $this->form->label(t('Form name'), 'name') ?>
@@ -18,23 +22,30 @@
                         <?= $this->form->text('name', $values, [], ['required', 'maxlength="100"', 'aria-describedby="packet-name-desc"']) ?>
                     </div>
                 </div>
-                <div data-slot="setting" data-width="lg">
-                    <?= $this->form->label(t('Allowed website origin'), 'origin') ?>
-                    <p class="form-help" data-part="desc" id="packet-origin-desc"><?= t('Use the scheme, host, and port of the page that contains the form.') ?></p>
-                    <div data-part="control">
-                        <?= $this->form->text('origin', $values, [], ['required', 'maxlength="270"', 'placeholder="https://www.example.org"', 'aria-describedby="packet-origin-desc"']) ?>
+                <?php if ($resend): ?>
+                    <p><?= t('Packet captures each email as one task. It does not deliver email.') ?></p>
+                    <?php if (!$editing): ?>
+                        <p><?= t('This form starts accepting requests immediately. Save the server token shown after creation.') ?></p>
+                    <?php endif ?>
+                <?php else: ?>
+                    <div data-slot="setting" data-width="lg">
+                        <?= $this->form->label(t('Allowed website origin'), 'origin') ?>
+                        <p class="form-help" data-part="desc" id="packet-origin-desc"><?= t('Use the scheme, host, and port of the page that contains the form.') ?></p>
+                        <div data-part="control">
+                            <?= $this->form->text('origin', $values, [], ['required', 'maxlength="270"', 'placeholder="https://www.example.org"', 'aria-describedby="packet-origin-desc"']) ?>
+                        </div>
                     </div>
-                </div>
-                <div data-slot="setting" data-kind="list" data-width="full">
-                    <?= $this->form->label(t('Fields'), 'fields') ?>
-                    <p class="form-help" data-part="desc" id="packet-fields-desc">
-                        <?= t('Enter one field per line using identifier | Label | type | requirement.') ?>
-                        <?= t('Types are text, textarea, and email. Use required or optional.') ?>
-                    </p>
-                    <div data-part="control">
-                        <?= $this->form->textarea('fields', $values, [], ['required', 'rows="6"', 'maxlength="4096"', 'aria-describedby="packet-fields-desc"']) ?>
+                    <div data-slot="setting" data-kind="list" data-width="full">
+                        <?= $this->form->label(t('Fields'), 'fields') ?>
+                        <p class="form-help" data-part="desc" id="packet-fields-desc">
+                            <?= t('Enter one field per line using identifier | Label | type | requirement.') ?>
+                            <?= t('Types are text, textarea, and email. Use required or optional.') ?>
+                        </p>
+                        <div data-part="control">
+                            <?= $this->form->textarea('fields', $values, [], ['required', 'rows="6"', 'maxlength="4096"', 'aria-describedby="packet-fields-desc"']) ?>
+                        </div>
                     </div>
-                </div>
+                <?php endif ?>
             </div>
         </section>
         <section data-slot="settings-section" data-own-actions>
@@ -69,7 +80,7 @@
                 <?php if ($editing): ?>
                     <div data-slot="setting" data-kind="toggle">
                         <label for="packet-enabled"><?= t('Accept submissions') ?></label>
-                        <p class="form-help" data-part="desc" id="packet-enabled-desc"><?= t('When off, the website form is refused and no task is created.') ?></p>
+                        <p class="form-help" data-part="desc" id="packet-enabled-desc"><?= t('When off, submissions are refused and no task is created.') ?></p>
                         <div data-part="control">
                             <input type="checkbox" role="switch" data-slot="switch" id="packet-enabled" name="enabled" value="1"<?= $values['enabled'] ? ' checked' : '' ?> aria-describedby="packet-enabled-desc">
                         </div>
@@ -83,7 +94,34 @@
         </section>
     </form>
 
-    <?php if ($editing): ?>
+    <?php if ($editing && $resend): ?>
+        <section data-slot="settings-section" data-own-actions>
+            <header><h3><?= t('Connect your server') ?></h3></header>
+            <div data-part="body">
+                <p><?= t('Send JSON with the Packet token as a Bearer credential. Keep this token on your server.') ?></p>
+                <?php foreach (['action_url' => t('Resend POST URL'), 'base_url' => t('SDK base URL'), 'token' => t('Server token')] as $key => $label): ?>
+                    <?php if (isset($connection[$key])): ?>
+                        <div data-slot="setting" data-kind="readonly" data-width="full">
+                            <label for="packet-<?= $key ?>"><?= $label ?></label>
+                            <div data-part="control">
+                                <input id="packet-<?= $key ?>" type="text" readonly autocomplete="off" value="<?= $this->text->e($connection[$key]) ?>">
+                            </div>
+                        </div>
+                    <?php endif ?>
+                <?php endforeach ?>
+                <?php if (isset($connection['token'])): ?>
+                    <p><?= t('Copy the token now. You cannot retrieve it later.') ?></p>
+                <?php else: ?>
+                    <form method="post" action="<?= $this->url->href('PacketSettingsController', 'save', ['plugin' => 'Packet']) ?>">
+                        <?= $this->form->csrf() ?>
+                        <?= $this->form->hidden('public_id', $values) ?>
+                        <label><input type="checkbox" name="rotate" value="1" required> <?= t('Invalidate the current token immediately') ?></label>
+                        <button class="btn" type="submit"><?= t('Rotate token') ?></button>
+                    </form>
+                <?php endif ?>
+            </div>
+        </section>
+    <?php elseif ($editing): ?>
         <section data-slot="settings-section" data-own-actions>
             <header><h3><?= t('Connect your website') ?></h3></header>
             <div data-part="body">

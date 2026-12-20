@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.3.0 — 2026-12-20
+
+- Capture one Resend-compatible email as one Kanboard task. Schema 2 adds form token hashes and 24-hour retry receipts.
+- Create and manage Resend forms from Settings, the personal-token JSON-RPC API or MCP. Website drafts still require manual activation.
+
 ## 1.2.0 — 2026-12-19
 
 - `packet_details` lists a project's forms with their ids and inspects one. It shows where submissions go, whether that destination accepts them, the action URL and the example HTML. `inspect` moved here from `packet_admin` without an alias.

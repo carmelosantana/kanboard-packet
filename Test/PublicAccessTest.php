@@ -115,4 +115,18 @@ final class PublicAccessTest extends Base
         unset($this->container['request']);
         $this->container['request'] = new Request($this->container, ['REQUEST_METHOD' => 'POST'], $query, cookies: ['KB_SID' => 'existing-id']);
     }
+
+    public function testResendEndpointIsSessionFree(): void
+    {
+        $this->container['route']->enable();
+        unset($this->container['request']);
+        $this->container['request'] = new Request($this->container, [
+            'REQUEST_METHOD' => 'POST', 'REQUEST_URI' => '/form-intake/resend/emails', 'PHP_SELF' => '/index.php',
+        ]);
+        (new Plugin($this->container))->initialize();
+        $this->container['router']->dispatch();
+        self::assertSame('resend', $this->container['router']->getAction());
+        self::assertInstanceOf(IntakeSessionManager::class, $this->container['sessionManager']);
+        self::assertTrue($this->container['applicationAuthorization']->isAllowed('PacketSubmissionController', 'resend', Role::APP_PUBLIC));
+    }
 }

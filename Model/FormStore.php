@@ -14,6 +14,11 @@ final class FormStore extends Base
 {
     public const TABLE = 'packet_forms';
 
+    public static function isResend(array $form): bool
+    {
+        return ($form['type'] ?? null) === 'resend';
+    }
+
     public function find(string $id): ?array
     {
         if (!self::validId($id)) {
@@ -62,7 +67,43 @@ final class FormStore extends Base
 
     public function create(array $input, bool $createInbox): string
     {
-        $definition = $this->definition($input);
+        return $this->insertForm($input, $createInbox, $this->definition($input));
+    }
+
+    public function createResend(array $input, bool $createInbox): array
+    {
+        $token = 'pkt_'.bin2hex(random_bytes(32));
+        $id = $this->insertForm($input, $createInbox, [
+            'name' => $this->name($input),
+            'origin' => '',
+            'field_definitions' => '{}',
+            'resend_token_hash' => hash('sha256', $token),
+            'enabled' => 1,
+        ]);
+        return ['form_id' => $id, 'token' => $token];
+    }
+
+    public function authenticatedResend(string $token): ?array
+    {
+        $row = $this->db->table(self::TABLE)->eq('resend_token_hash', hash('sha256', $token))->eq('enabled', 1)->findOne();
+        return $this->hydrate($row ?? []);
+    }
+
+    public function rotateResend(string $id): string
+    {
+        $token = 'pkt_'.bin2hex(random_bytes(32));
+        $statement = $this->db->getConnection()->prepare(
+            'UPDATE packet_forms SET resend_token_hash = ? WHERE public_id = ? AND resend_token_hash IS NOT NULL',
+        );
+        $statement->execute([hash('sha256', $token), $id]);
+        if ($statement->rowCount() !== 1) {
+            throw new InvalidArgumentException('Select a Resend form.');
+        }
+        return $token;
+    }
+
+    private function insertForm(array $input, bool $createInbox, array $definition): string
+    {
         $projectId = $this->coordinate($input, 'project_id');
         $id = bin2hex(random_bytes(16));
 
@@ -109,6 +150,12 @@ final class FormStore extends Base
             if ($form['enabled']) {
                 throw new InvalidArgumentException('This form is turned on. A person edits it in Settings > Packet.');
             }
+            if (self::isResend($form)) {
+                if (array_key_exists('origin', $input) || array_key_exists('fields', $input)) {
+                    throw new InvalidArgumentException('Resend uses a fixed email format without a website origin.');
+                }
+                return $input;
+            }
             return $input + ['name' => $form['name'], 'origin' => $form['origin'], 'fields' => FormDefinition::lines($form['fields'])];
         });
     }
@@ -132,7 +179,11 @@ final class FormStore extends Base
             }
 
             $changes = [];
-            if (isset($input['name'], $input['origin'], $input['fields'])) {
+            if (self::isResend($form)) {
+                if (array_key_exists('name', $input)) {
+                    $changes['name'] = $this->name($input);
+                }
+            } elseif (isset($input['name'], $input['origin'], $input['fields'])) {
                 $changes = $this->definition($input);
             }
             foreach (['swimlane_id', 'column_id'] as $key) {
@@ -173,9 +224,13 @@ final class FormStore extends Base
         }
     }
 
-    public function lockForm(string $id): ?array
+    public function lockForm(string $id, ?string $resendToken = null): ?array
     {
-        return $this->hydrate($this->lockRow(self::TABLE, 'public_id', $id));
+        $row = $this->lockRow(self::TABLE, 'public_id', $id);
+        if ($resendToken !== null && !hash_equals($row['resend_token_hash'] ?? '', hash('sha256', $resendToken))) {
+            return null;
+        }
+        return $this->hydrate($row);
     }
 
     public function lockedDestination(array $project, int $projectId, int $swimlaneId, int $columnId): bool
@@ -232,6 +287,12 @@ final class FormStore extends Base
         return [$swimlaneId, $columnId];
     }
 
+    private function name(array $input): string
+    {
+        return FormDefinition::name(is_string($input['name'] ?? null) ? $input['name'] : '')
+            ?? throw new InvalidArgumentException('Enter a valid form name.');
+    }
+
     private function definition(array $input): array
     {
         $name = FormDefinition::name(is_string($input['name'] ?? null) ? $input['name'] : '');
@@ -268,7 +329,10 @@ final class FormStore extends Base
         }
         $row['enabled'] = (bool) $row['enabled'];
         $row['fields'] = json_decode($row['field_definitions'], true, flags: JSON_THROW_ON_ERROR);
-        unset($row['field_definitions']);
+        if (isset($row['resend_token_hash'])) {
+            $row['type'] = 'resend';
+        }
+        unset($row['field_definitions'], $row['resend_token_hash']);
         return $row;
     }
 }

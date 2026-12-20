@@ -37,6 +37,7 @@ final class PacketSettingsController extends BaseController
             return;
         }
         $this->formPage((int) $projectId, [
+            'type' => $this->request->getStringParam('type') === 'resend' ? 'resend' : 'website',
             'fields' => "email | Reply email | email | required\nmessage | Message | textarea | required",
         ]);
     }
@@ -51,6 +52,10 @@ final class PacketSettingsController extends BaseController
             return;
         }
 
+        if (FormStore::isResend($form)) {
+            $this->resendPage($form);
+            return;
+        }
         $action = (new EmbedCode($this->container))->action($form['public_id']);
         $example = EmbedCode::html($action, $form['fields']);
         $form['fields'] = FormDefinition::lines($form['fields']);
@@ -71,6 +76,16 @@ final class PacketSettingsController extends BaseController
             if (!is_string($id)) {
                 throw new InvalidArgumentException('This form no longer exists.');
             }
+            if ($id === '' && ($input['type'] ?? '') === 'resend') {
+                $issued = $store->createResend($input, ($input['routing'] ?? null) === 'inbox');
+                $this->resendPage($store->find($issued['form_id']), $issued['token']);
+                return;
+            }
+            if ($id !== '' && ($input['rotate'] ?? '') === '1') {
+                $token = $store->rotateResend($id);
+                $this->resendPage($store->find($id), $token);
+                return;
+            }
             if ($id === '') {
                 $id = $store->create($input, ($input['routing'] ?? null) === 'inbox');
                 $message = 'Form created. Enable it when your website is ready.';
@@ -87,10 +102,20 @@ final class PacketSettingsController extends BaseController
         } catch (RuntimeException) {
             $this->flash->failure(t('The form could not be saved.'));
         }
-        $this->response->redirect($this->settingsUrl($id, $input['project_id'] ?? null));
+        $this->response->redirect($this->settingsUrl($id, $input['project_id'] ?? null, ($input['type'] ?? '') === 'resend'));
     }
 
-    private function formPage(int $projectId, array $values, string $action = '', string $example = ''): void
+    private function resendPage(array $form, ?string $token = null): void
+    {
+        $connection = (new EmbedCode($this->container))->resend();
+        if ($token !== null) {
+            $this->response->withHeader('Cache-Control', 'no-store');
+            $connection['token'] = $token;
+        }
+        $this->formPage($form['project_id'], $form, connection: $connection);
+    }
+
+    private function formPage(int $projectId, array $values, string $action = '', string $example = '', array $connection = []): void
     {
         $lanes = $this->swimlaneModel->getList($projectId, false, true);
         $columns = $this->columnModel->getList($projectId);
@@ -108,6 +133,7 @@ final class PacketSettingsController extends BaseController
             'columns' => [0 => t('Select a column')] + $columns,
             'action' => $action,
             'example' => $example,
+            'connection' => $connection,
         ]);
     }
 
@@ -127,14 +153,14 @@ final class PacketSettingsController extends BaseController
         $this->response->html($this->helper->layout->config('Packet:settings/'.$template, ['title' => 'Packet'] + $values));
     }
 
-    private function settingsUrl(mixed $id = '', mixed $project = null): string
+    private function settingsUrl(mixed $id = '', mixed $project = null, bool $resend = false): string
     {
         $params = ['plugin' => 'Packet'];
         if (is_string($id) && FormStore::validId($id)) {
             return $this->helper->url->to('PacketSettingsController', 'edit', $params + ['form_id' => $id]);
         }
         if (is_scalar($project) && ctype_digit((string) $project)) {
-            return $this->helper->url->to('PacketSettingsController', 'create', $params + ['destination' => $project]);
+            return $this->helper->url->to('PacketSettingsController', 'create', $params + ['destination' => $project, 'type' => $resend ? 'resend' : 'website']);
         }
         return $this->helper->url->to('PacketSettingsController', 'index', $params);
     }

@@ -15,6 +15,15 @@ final class EmbedCode extends Base
         return $this->helper->url->to(IntakeRouter::CONTROLLER, 'submit', ['plugin' => 'Packet', 'form_id' => $formId], '', true);
     }
 
+    public function resend(): array
+    {
+        $url = $this->helper->url->to(IntakeRouter::CONTROLLER, 'resend', ['plugin' => 'Packet'], '', true);
+        return [
+            'action_url' => $url,
+            'base_url' => str_ends_with($url, '/emails') ? substr($url, 0, -strlen('/emails')) : null,
+        ];
+    }
+
     public static function html(string $action, array $definitions): string
     {
         $escape = static fn (string $value): string => htmlspecialchars($value, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');

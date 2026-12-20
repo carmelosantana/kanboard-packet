@@ -29,3 +29,20 @@ function createTables(PDO $pdo): void
         FOREIGN KEY (form_id) REFERENCES packet_forms(public_id) ON DELETE CASCADE
     )'.$engine);
 }
+
+function addResend(PDO $pdo): void
+{
+    $pdo->exec('ALTER TABLE packet_forms ADD COLUMN resend_token_hash VARCHAR(64) NULL');
+    $pdo->exec('CREATE UNIQUE INDEX packet_resend_tokens ON packet_forms (resend_token_hash)');
+    $engine = $pdo->getAttribute(PDO::ATTR_DRIVER_NAME) === 'mysql' ? ' ENGINE=InnoDB DEFAULT CHARSET=utf8mb4' : '';
+    $pdo->exec('CREATE TABLE packet_resend_receipts (
+        form_id VARCHAR(32) NOT NULL,
+        key_hash VARCHAR(64) NOT NULL,
+        body_hash VARCHAR(64) NOT NULL,
+        message_id VARCHAR(36) NOT NULL,
+        expires_at BIGINT NOT NULL,
+        PRIMARY KEY (form_id, key_hash),
+        FOREIGN KEY (form_id) REFERENCES packet_forms(public_id) ON DELETE CASCADE
+    )'.$engine);
+    $pdo->exec('CREATE INDEX packet_receipt_expiry ON packet_resend_receipts (form_id, expires_at)');
+}
