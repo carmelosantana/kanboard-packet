@@ -100,10 +100,9 @@ try {
     await admin.getByLabel('Routing').selectOption('inbox');
     await admin.getByRole('button', { name: 'Create form' }).click();
     await admin.getByLabel('Form action URL').waitFor();
-    await admin.getByLabel('Accept submissions').check();
-    await admin.getByRole('button', { name: 'Save form' }).click();
-    await admin.getByLabel('Accept submissions').waitFor();
-    assert.equal(await admin.getByLabel('Accept submissions').isChecked(), true);
+    await admin.getByLabel('I have reviewed this form and want to accept submissions').check();
+    await admin.getByRole('button', { name: 'Enable form' }).click();
+    await admin.getByRole('button', { name: 'Disable form' }).waitFor();
 
     const action = await admin.getByLabel('Form action URL').inputValue();
     assert.equal(new URL(action).origin, new URL(board).origin);
@@ -216,8 +215,8 @@ try {
     }, action);
     assert.ok(quota > 0 && quota <= 60);
 
-    await admin.getByLabel('Accept submissions').uncheck();
-    await admin.getByRole('button', { name: 'Save form' }).click();
+    await admin.getByRole('button', { name: 'Disable form' }).click();
+    await admin.getByRole('button', { name: 'Enable form' }).waitFor();
     assert.equal((await send(action, origin, fields)).status, 404);
     assert.equal((await rpc('getAllTasks', { project_id: projectId })).length, 5);
     assert.deepEqual(pageErrors, []);

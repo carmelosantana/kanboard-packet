@@ -104,7 +104,7 @@ final class FormActions extends Base
         $project = $this->managedProject($args);
         $inbox = !isset($args['swimlane_id']) && !isset($args['column_id']);
         try {
-            $issued = (new FormStore($this->container))->createResend($args, $inbox, enabled: false);
+            $issued = (new FormStore($this->container))->createResend($args, $inbox);
         } catch (InvalidArgumentException $error) {
             return ['created' => false, 'error' => $error->getMessage()];
         }
@@ -122,7 +122,7 @@ final class FormActions extends Base
     public function enableForm(array $args): array
     {
         $form = $this->form($args);
-        if (!(new FormStore($this->container))->update($form['public_id'], ['enabled' => true])) {
+        if (!(new FormStore($this->container))->enable($form['public_id'])) {
             throw new AccessDeniedException();
         }
         return $this->inspectForm($args);
@@ -131,7 +131,7 @@ final class FormActions extends Base
     public function disableForm(array $args): array
     {
         $form = $this->form($args);
-        if (!(new FormStore($this->container))->update($form['public_id'], ['enabled' => false])) {
+        if (!(new FormStore($this->container))->disable($form['public_id'])) {
             throw new AccessDeniedException();
         }
         return [

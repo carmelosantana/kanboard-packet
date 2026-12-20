@@ -22,7 +22,7 @@ final class Plugin extends Base
         $this->applicationAccessMap->add(IntakeRouter::CONTROLLER, 'submit', Role::APP_PUBLIC);
         $this->route->addRoute('form-intake/resend/emails', IntakeRouter::CONTROLLER, 'resend', 'Packet');
         $this->applicationAccessMap->add(IntakeRouter::CONTROLLER, 'resend', Role::APP_PUBLIC);
-        foreach (['index', 'create', 'edit', 'save'] as $action) {
+        foreach (['index', 'create', 'edit', 'save', 'enable', 'disable'] as $action) {
             $this->applicationAccessMap->add('PacketSettingsController', $action, Role::APP_ADMIN);
         }
         $this->hook->on('template:config:sidebar', ['template' => 'Packet:config/sidebar']);

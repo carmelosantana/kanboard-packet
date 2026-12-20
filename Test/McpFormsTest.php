@@ -97,14 +97,14 @@ final class McpFormsTest extends Base
     public function testAFormOfAnotherProjectAndAWrongIdAreRefusedAlike(): void
     {
         $before = $this->snapshot();
-        $this->forms->update($this->foreign, ['enabled' => true]);
+        $this->forms->enable($this->foreign);
         foreach ([$this->foreign, str_repeat('0', 32), 'x', '', strtoupper($this->form), $this->form."\n"] as $id) {
             foreach (['inspectForm' => [], 'updateDraft' => ['name' => 'Taken'], 'enableForm' => [], 'disableForm' => []] as $handler => $args) {
                 self::assertFalse($this->allowed($handler, ['project_id' => $this->project, 'form_id' => $id] + $args), "$handler $id");
             }
         }
         self::assertTrue($this->forms->find($this->foreign)['enabled']);
-        $this->forms->update($this->foreign, ['enabled' => false]);
+        $this->forms->disable($this->foreign);
         self::assertSame($before, $this->snapshot());
         self::assertStringNotContainsString('Foreign', json_encode($this->handlers['listFormDetails'](['project_id' => $this->project])));
     }
@@ -112,7 +112,7 @@ final class McpFormsTest extends Base
     // Kills: an id left out of the list, or the list handing a member the ids.
     public function testListShowsFormsMadeInTheBrowserWithTheirIds(): void
     {
-        $this->forms->update($this->form, ['enabled' => true]);
+        $this->forms->enable($this->form);
         self::assertSame([
             'forms' => [['form_id' => $this->form, 'name' => 'Contact', 'enabled' => true, 'origin' => self::ORIGIN]],
             'next_offset' => null,
@@ -260,7 +260,7 @@ final class McpFormsTest extends Base
     // Kills: the check that the form is off.
     public function testAFormThatIsOnCannotBeEdited(): void
     {
-        $this->forms->update($this->form, ['enabled' => true]);
+        $this->forms->enable($this->form);
         $before = $this->snapshot();
         foreach ([['name' => 'x'], ['origin' => 'https://evil.example'], ['column_id' => (int) $this->container['columnModel']->getFirstColumnId($this->project)]] as $args) {
             try {
@@ -288,7 +288,7 @@ final class McpFormsTest extends Base
     // Kills: a disable that leaves the endpoint open or touches other settings.
     public function testDisableStopsThePublicFormAndChangesNothingElse(): void
     {
-        $this->forms->update($this->form, ['enabled' => true]);
+        $this->forms->enable($this->form);
         $row = $this->forms->find($this->form);
         self::assertSame(202, $this->submit());
         $args = ['project_id' => $this->project, 'form_id' => $this->form];
@@ -302,7 +302,7 @@ final class McpFormsTest extends Base
     // Kills: a disable that first asks for a working destination. A closed project must not keep a form on.
     public function testDisableWorksWhenTheProjectIsClosed(): void
     {
-        $this->forms->update($this->form, ['enabled' => true]);
+        $this->forms->enable($this->form);
         $this->container['projectModel']->disable($this->project);
         self::assertFalse($this->handlers['disableForm'](['project_id' => $this->project, 'form_id' => $this->form])['enabled']);
         self::assertFalse($this->forms->find($this->form)['enabled']);
@@ -314,7 +314,7 @@ final class McpFormsTest extends Base
         $args = ['project_id' => $this->project, 'form_id' => $this->form, 'name' => 'Contact', 'origin' => self::ORIGIN,
             'fields' => self::FIELDS, 'body' => 'email=a%40example.org', 'enabled' => true, 'limit' => 5];
         $mail = $this->forms->createResend($args, true);
-        $this->forms->update($mail['form_id'], ['enabled' => false]);
+        self::assertFalse($this->forms->find($mail['form_id'])['enabled']);
         foreach ($this->handlers as $action => $handler) {
             if ($action === 'enableForm') {
                 continue;

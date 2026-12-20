@@ -25,7 +25,7 @@ $resend = ($values['type'] ?? '') === 'resend';
                 <?php if ($resend): ?>
                     <p><?= t('Packet captures each email as one task. It does not deliver email.') ?></p>
                     <?php if (!$editing): ?>
-                        <p><?= t('This form starts accepting requests immediately. Save the server token shown after creation.') ?></p>
+                        <p><?= t('New forms start disabled. Save the server token shown after creation, review the destination, then enable submissions.') ?></p>
                     <?php endif ?>
                 <?php else: ?>
                     <div data-slot="setting" data-width="lg">
@@ -77,15 +77,6 @@ $resend = ($values['type'] ?? '') === 'resend';
                         <?= $this->form->select('column_id', $columns, $values, [], ['aria-describedby="packet-column-desc"']) ?>
                     </div>
                 </div>
-                <?php if ($editing): ?>
-                    <div data-slot="setting" data-kind="toggle">
-                        <label for="packet-enabled"><?= t('Accept submissions') ?></label>
-                        <p class="form-help" data-part="desc" id="packet-enabled-desc"><?= t('When off, submissions are refused and no task is created.') ?></p>
-                        <div data-part="control">
-                            <input type="checkbox" role="switch" data-slot="switch" id="packet-enabled" name="enabled" value="1"<?= $values['enabled'] ? ' checked' : '' ?> aria-describedby="packet-enabled-desc">
-                        </div>
-                    </div>
-                <?php endif ?>
                 <div class="form-actions">
                     <button class="btn btn-blue" type="submit"><?= $editing ? t('Save form') : t('Create form') ?></button>
                     <?= $this->url->link(t('Back to forms'), 'PacketSettingsController', 'index', ['plugin' => 'Packet'], false, 'btn') ?>
@@ -139,6 +130,41 @@ $resend = ($values['type'] ?? '') === 'resend';
                         <textarea id="packet-example" rows="10" readonly aria-describedby="packet-example-desc"><?= htmlspecialchars($example, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8') ?></textarea>
                     </div>
                 </div>
+            </div>
+        </section>
+    <?php endif ?>
+
+    <?php if ($editing): ?>
+        <section data-slot="settings-section" data-own-actions>
+            <header>
+                <h3>
+                    <?= t('Accept submissions') ?>
+                    <span data-slot="pill" data-tone="<?= $values['enabled'] ? 'success' : 'neutral' ?>"><?= $values['enabled'] ? t('Enabled') : t('Disabled') ?></span>
+                </h3>
+            </header>
+            <div data-part="body">
+                <?php if ($values['enabled']): ?>
+                    <p><?= t('This form is accepting submissions. Disable it to refuse new requests immediately.') ?></p>
+                    <form method="post" action="<?= $this->url->href('PacketSettingsController', 'disable', ['plugin' => 'Packet']) ?>">
+                        <?= $this->form->csrf() ?>
+                        <?= $this->form->hidden('public_id', $values) ?>
+                        <div class="form-actions">
+                            <button class="btn" type="submit"><?= t('Disable form') ?></button>
+                        </div>
+                    </form>
+                <?php else: ?>
+                    <p><?= $resend
+                        ? t('Save the server token and review the task destination before enabling submissions.')
+                        : t('Review the allowed origin, fields, and task destination before enabling submissions.') ?></p>
+                    <form method="post" action="<?= $this->url->href('PacketSettingsController', 'enable', ['plugin' => 'Packet']) ?>">
+                        <?= $this->form->csrf() ?>
+                        <?= $this->form->hidden('public_id', $values) ?>
+                        <label><input type="checkbox" name="confirm" value="<?= $this->text->e($values['public_id']) ?>" required> <?= t('I have reviewed this form and want to accept submissions') ?></label>
+                        <div class="form-actions">
+                            <button class="btn btn-blue" type="submit"><?= t('Enable form') ?></button>
+                        </div>
+                    </form>
+                <?php endif ?>
             </div>
         </section>
     <?php endif ?>

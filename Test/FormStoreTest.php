@@ -35,8 +35,12 @@ final class FormStoreTest extends Base
         self::assertSame('https://www.example.org', $row['origin']);
         self::assertSame([$row], $this->forms->list($this->project));
         self::assertTrue($this->forms->update($id, ['enabled' => true]));
+        self::assertFalse($this->forms->find($id)['enabled']);
+        self::assertTrue($this->forms->enable($id));
         self::assertTrue($this->forms->find($id)['enabled']);
         self::assertTrue($this->forms->update($id, ['enabled' => false]));
+        self::assertTrue($this->forms->find($id)['enabled']);
+        self::assertTrue($this->forms->disable($id));
         self::assertFalse($this->forms->find($id)['enabled']);
 
         $this->container['projectModel']->remove($this->project);

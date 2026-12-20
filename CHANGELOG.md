@@ -3,7 +3,7 @@
 ## 1.3.0 — 2026-12-20
 
 - Capture one Resend-compatible email as one Kanboard task. Schema 2 adds form token hashes and 24-hour retry receipts.
-- Create and manage Resend forms from Settings, the personal-token JSON-RPC API or MCP. Project managers can manage forms in their projects through the standard MCP route and JSON-RPC. Both APIs create disabled drafts and require explicit activation.
+- Create and manage Resend forms from Settings, the personal-token JSON-RPC API or MCP. Project managers can manage forms in their projects through the standard MCP route and JSON-RPC. All setup flows create disabled drafts and require explicit activation confirmation separate from settings edits.
 
 ## 1.2.0 — 2026-12-19
 

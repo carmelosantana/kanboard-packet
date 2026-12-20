@@ -64,11 +64,7 @@ final class PacketSettingsController extends BaseController
 
     public function save(): void
     {
-        $this->requireAdmin();
-        if (!$this->request->isPost() || !is_string($this->request->getRawValue('csrf_token'))) {
-            throw new AccessForbiddenException();
-        }
-        $this->checkCSRFForm();
+        $this->requireAdminPost();
         $input = $this->request->getRawFormValues();
         $id = $input['public_id'] ?? '';
         $store = new FormStore($this->container);
@@ -88,9 +84,9 @@ final class PacketSettingsController extends BaseController
             }
             if ($id === '') {
                 $id = $store->create($input, ($input['routing'] ?? null) === 'inbox');
-                $message = 'Form created. Enable it when your website is ready.';
+                $message = 'Form created. Review its destination and enable it when ready.';
             } else {
-                $input['enabled'] = ($input['enabled'] ?? null) === '1';
+                unset($input['enabled']);
                 if (!$store->update($id, $input)) {
                     throw new InvalidArgumentException('The form could not be saved.');
                 }
@@ -103,6 +99,49 @@ final class PacketSettingsController extends BaseController
             $this->flash->failure(t('The form could not be saved.'));
         }
         $this->response->redirect($this->settingsUrl($id, $input['project_id'] ?? null, ($input['type'] ?? '') === 'resend'));
+    }
+
+    public function enable(): void
+    {
+        $this->requireAdminPost();
+        $input = $this->request->getRawFormValues();
+        $id = $input['public_id'] ?? '';
+        $confirm = $input['confirm'] ?? '';
+        try {
+            if (!is_string($id) || !FormStore::validId($id)) {
+                throw new InvalidArgumentException('This form no longer exists.');
+            }
+            if (!is_string($confirm) || !hash_equals($id, $confirm)) {
+                throw new InvalidArgumentException('Confirm that you reviewed this form before enabling submissions.');
+            }
+            if (!(new FormStore($this->container))->enable($id)) {
+                throw new InvalidArgumentException('This form no longer exists.');
+            }
+            $this->flash->success(t('Form enabled.'));
+        } catch (InvalidArgumentException $error) {
+            $this->flash->failure(t($error->getMessage()));
+        } catch (RuntimeException) {
+            $this->flash->failure(t('The form could not be enabled.'));
+        }
+        $this->response->redirect($this->settingsUrl($id));
+    }
+
+    public function disable(): void
+    {
+        $this->requireAdminPost();
+        $input = $this->request->getRawFormValues();
+        $id = $input['public_id'] ?? '';
+        try {
+            if (!is_string($id) || !FormStore::validId($id) || !(new FormStore($this->container))->disable($id)) {
+                throw new InvalidArgumentException('This form no longer exists.');
+            }
+            $this->flash->success(t('Form disabled.'));
+        } catch (InvalidArgumentException $error) {
+            $this->flash->failure(t($error->getMessage()));
+        } catch (RuntimeException) {
+            $this->flash->failure(t('The form could not be disabled.'));
+        }
+        $this->response->redirect($this->settingsUrl($id));
     }
 
     private function resendPage(array $form, ?string $token = null): void
@@ -163,6 +202,15 @@ final class PacketSettingsController extends BaseController
             return $this->helper->url->to('PacketSettingsController', 'create', $params + ['destination' => $project, 'type' => $resend ? 'resend' : 'website']);
         }
         return $this->helper->url->to('PacketSettingsController', 'index', $params);
+    }
+
+    private function requireAdminPost(): void
+    {
+        $this->requireAdmin();
+        if (!$this->request->isPost() || !is_string($this->request->getRawValue('csrf_token'))) {
+            throw new AccessForbiddenException();
+        }
+        $this->checkCSRFForm();
     }
 
     private function requireAdmin(): void

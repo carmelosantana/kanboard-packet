@@ -8,7 +8,7 @@ Packet requires Kanboard 1.2.47 or newer and PHP 8.4 or newer. Install it from M
 
 ## Capture a Resend message as a task
 
-In **Settings → Packet**, choose **Resend API**, name the form and choose its destination. The form is live immediately. Save the server token shown once. Replace the contact form backend's Resend endpoint and key with the Packet URL and token. Each accepted message becomes one task. **Packet does not send email.** Keep a separate mail client for password resets and receipts.
+In **Settings → Packet**, choose **Resend API**, name the form and choose its destination. New forms start disabled. Save the server token shown once, review the destination, then confirm activation under **Accept submissions**. Replace the contact form backend's Resend endpoint and key with the Packet URL and token. Each accepted message becomes one task. **Packet does not send email.** Keep a separate mail client for password resets and receipts.
 
 See [Resend setup and agent examples](API.md#resend-email-capture) and the [provider comparison and SMTP design](RESEARCH.md).
 
@@ -17,7 +17,7 @@ See [Resend setup and agent examples](API.md#resend-email-capture) and the [prov
 1. Open **Settings → Packet** as a Kanboard instance administrator.
 2. Choose an active project with public sharing disabled. Select an existing swimlane and column, or choose **Create or reuse Inbox**. Kanboard columns span the full project.
 3. Enter the website's origin and field definitions. Packet supports text, textarea, and email fields.
-4. Copy the action URL or example HTML into your website. Enable **Accept submissions** and send a test entry from the published page.
+4. Copy the action URL or example HTML into your website. Confirm activation under **Accept submissions** and send a test entry from the published page.
 
 Use the [submission API guide](API.md) for plain HTML, browser JavaScript, WordPress, response codes, and deployment limits. There is no Kanboard login or API key in the website form.
 

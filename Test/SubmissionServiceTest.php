@@ -29,7 +29,7 @@ final class SubmissionServiceTest extends Base
             'fields' => "reply|Reply address|email|required\nmessage|Message|textarea|required",
             'project_id' => $project,
         ], true);
-        $this->forms->update($this->formId, ['enabled' => true]);
+        $this->forms->enable($this->formId);
         $this->service = new SubmissionService($this->container);
     }
 
@@ -75,7 +75,7 @@ final class SubmissionServiceTest extends Base
         self::assertSame(400, $this->submit('message=%ZZ')['status']);
         self::assertSame(422, $this->submit('message=Hello')['status']);
         self::assertSame(202, $this->submit($body.'&_intake_trap=filled')['status']);
-        $this->forms->update($this->formId, ['enabled' => false]);
+        $this->forms->disable($this->formId);
         self::assertSame(404, $this->submit($body)['status']);
         self::assertSame(0, $this->container['db']->table(TaskModel::TABLE)->count());
     }

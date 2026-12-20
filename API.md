@@ -199,7 +199,7 @@ Choose one setup path. Set Kanboard's application URL to the externally reachabl
 {"jsonrpc":"2.0","id":1,"method":"createResendIntake","params":{"projectId":12,"name":"Website leads"}}
 ```
 
-The Settings flow starts immediately. MCP and JSON-RPC return a **disabled** intake with `form_id`, `settings_url`, `action_url`, `base_url` and a one-time `token`. Invalid settings return `created: false` with an error. Save the Packet token directly in server-side secret storage. Creation and rotation responses contain the secret, so use a trusted client and exclude those results from transcripts and logs. Never put a real Resend key, personal API token or MCP token in a submission.
+All three flows create a **disabled** intake. Settings shows the task destination and one-time token on creation, then requires explicit confirmation under **Accept submissions** to enable the form. MCP and JSON-RPC return `form_id`, `settings_url`, `action_url`, `base_url` and a one-time `token`. Invalid settings return `created: false` with an error. Save the Packet token directly in server-side secret storage. Creation and rotation responses contain the secret, so use a trusted client and exclude those results from transcripts and logs. Never put a real Resend key, personal API token or MCP token in a submission.
 
 After saving the token and inspecting the destination, use `packet_enable` as in step 4 above or send this JSON-RPC request. The same confirmation applies to website forms. The [procedure list](README.md#native-kanboard-json-rpc) covers creating and updating website drafts.
 

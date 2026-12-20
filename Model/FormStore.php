@@ -70,7 +70,7 @@ final class FormStore extends Base
         return $this->insertForm($input, $createInbox, $this->definition($input));
     }
 
-    public function createResend(array $input, bool $createInbox, bool $enabled = true): array
+    public function createResend(array $input, bool $createInbox): array
     {
         $token = 'pkt_'.bin2hex(random_bytes(32));
         $id = $this->insertForm($input, $createInbox, [
@@ -78,7 +78,7 @@ final class FormStore extends Base
             'origin' => '',
             'field_definitions' => '{}',
             'resend_token_hash' => hash('sha256', $token),
-            'enabled' => (int) $enabled,
+            'enabled' => 0,
         ]);
         return ['form_id' => $id, 'token' => $token];
     }
@@ -134,9 +134,21 @@ final class FormStore extends Base
         });
     }
 
+    /** Updates form configuration without changing activation state. */
     public function update(string $id, array $input): bool
     {
+        unset($input['enabled']);
         return $this->change($id, static fn (array $form): array => $input);
+    }
+
+    public function enable(string $id): bool
+    {
+        return $this->change($id, static fn (): array => ['enabled' => true], true);
+    }
+
+    public function disable(string $id): bool
+    {
+        return $this->change($id, static fn (): array => ['enabled' => false], true);
     }
 
     /** Changes the settings that are sent, and only while the form is off. It can never turn a form on. */
@@ -161,14 +173,14 @@ final class FormStore extends Base
     }
 
     /** @param callable(array): array $edit gets the locked form and returns the settings to change */
-    private function change(string $id, callable $edit): bool
+    private function change(string $id, callable $edit, bool $allowEnabled = false): bool
     {
         $existing = $this->find($id);
         if ($existing === null) {
             return false;
         }
         $projectId = $existing['project_id'];
-        return $this->withProjectLock($projectId, function (array $project) use ($id, $edit, $projectId): bool {
+        return $this->withProjectLock($projectId, function (array $project) use ($id, $edit, $projectId, $allowEnabled): bool {
             $form = $this->lockForm($id);
             if ($form === null || $form['project_id'] !== $projectId) {
                 return false;
@@ -191,7 +203,7 @@ final class FormStore extends Base
                     $changes[$key] = $this->coordinate($input, $key);
                 }
             }
-            if (array_key_exists('enabled', $input)) {
+            if ($allowEnabled && array_key_exists('enabled', $input)) {
                 $changes['enabled'] = $input['enabled'] === true ? 1 : 0;
             }
             $next = $changes + $form;

@@ -41,15 +41,19 @@ final class ResendTest extends Base
         self::assertSame(hash('sha256', $token), $row['resend_token_hash']);
         $form = $this->forms->find($id);
         self::assertSame('resend', $form['type']);
-        self::assertTrue($form['enabled']);
+        self::assertFalse($form['enabled']);
         self::assertArrayNotHasKey('resend_token_hash', $form);
+        self::assertNull($this->forms->authenticatedResend($token));
+        self::assertTrue($this->forms->enable($id));
+        $form = $this->forms->find($id);
+        self::assertTrue($form['enabled']);
         self::assertSame($form, $this->forms->authenticatedResend($token));
         self::assertNull($this->forms->authenticatedResend('pkt_'.str_repeat('0', 64)));
         self::assertSame(404, (new SubmissionService($this->container))->handle($id, '', 'application/x-www-form-urlencoded', '', fn () => '')['status']);
         $replacement = $this->forms->rotateResend($id);
         self::assertNull($this->forms->authenticatedResend($token));
         self::assertSame($form, $this->forms->authenticatedResend($replacement));
-        $this->forms->update($id, ['enabled' => false]);
+        $this->forms->disable($id);
         self::assertNull($this->forms->authenticatedResend($replacement));
         $this->expectException(\InvalidArgumentException::class);
         $this->forms->rotateResend($website);
@@ -64,7 +68,9 @@ final class ResendTest extends Base
     private function issue(): array
     {
         \Kanboard\Plugin\Packet\Schema\version_2($this->container['db']->getConnection());
-        return $this->forms->createResend(['project_id' => $this->project, 'name' => 'Leads'], true);
+        $issued = $this->forms->createResend(['project_id' => $this->project, 'name' => 'Leads'], true);
+        $this->forms->enable($issued['form_id']);
+        return $issued;
     }
 
     private function send(string $token, array|string $message = self::MESSAGE, ?string $key = null, ?callable $reader = null, string $type = 'application/json; charset=utf-8'): array
@@ -159,6 +165,7 @@ final class ResendTest extends Base
         self::assertSame(400, $this->send($token, key: str_repeat('x', 257))['status']);
         self::assertSame(1, $this->container['db']->table('tasks')->count());
         $other = $this->forms->createResend(['project_id' => $this->project, 'name' => 'Sales'], true);
+        $this->forms->enable($other['form_id']);
         self::assertNotSame($first, $this->send($other['token'], key: 'order/42'));
         $this->container['db']->table('packet_resend_receipts')->update(['expires_at' => 1234]);
         self::assertNotSame($first, $this->send($token, key: 'order/42'));
@@ -187,7 +194,7 @@ final class ResendTest extends Base
     public function testWebsiteDraftSettingsDoNotApplyToResend(): void
     {
         $id = $this->issue()['form_id'];
-        $this->forms->update($id, ['enabled' => false]);
+        $this->forms->disable($id);
         $this->forms->updateDraft($id, ['name' => 'Updated']);
         self::assertSame('Updated', $this->forms->find($id)['name']);
         $this->expectException(\InvalidArgumentException::class);
