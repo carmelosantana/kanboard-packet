@@ -44,7 +44,8 @@ final class IntakeProcedureTest extends Base
         (new Plugin($this->container))->initialize();
         self::assertSame([
             'getFormIntakes', 'getPacketForms', 'getPacketForm', 'validatePacketForm',
-            'createResendIntake', 'rotateResendIntakeToken', 'disablePacketForm',
+            'createPacketFormDraft', 'updatePacketFormDraft', 'createResendIntake', 'rotateResendIntakeToken',
+            'enablePacketForm', 'disablePacketForm',
         ], $handler->names());
     }
 
@@ -116,7 +117,7 @@ final class IntakeProcedureTest extends Base
         $handlers['listForms']($project);
     }
 
-    public function testOnlyAdminMembersCanCreateAndInspectDisabledDrafts(): void
+    public function testAdminMembersCanCreateAndInspectDisabledDrafts(): void
     {
         $handlers = (new Plugin($this->container))->getMcpHandlers();
         self::assertArrayHasKey('createDraft', $handlers);
@@ -175,15 +176,40 @@ final class IntakeProcedureTest extends Base
         self::assertTrue(method_exists($api, 'createResendIntake'));
         $created = $api->createResendIntake($this->project, 'Leads');
         $id = $created['form_id'];
-        self::assertTrue($created['enabled']);
+        self::assertFalse($created['enabled']);
         self::assertCount(2, $api->getPacketForms($this->project)['forms']);
         self::assertArrayNotHasKey('token', $api->getPacketForm($this->project, $id));
         self::assertTrue($api->validatePacketForm($this->project, 'Leads', '{"from":"a@example.org","to":"b@example.org","subject":"Hi","text":"Hello"}')['valid']);
         self::assertNotSame($created['token'], $api->rotateResendIntakeToken($this->project, $id)['token']);
         self::assertFalse($api->disablePacketForm($this->project, $id)['enabled']);
         $member = $this->authenticate('other');
-        $this->container['projectUserRoleModel']->addUser($this->project, $member, Role::PROJECT_MANAGER);
+        $this->container['projectUserRoleModel']->addUser($this->project, $member, Role::PROJECT_MEMBER);
         $this->expectException(AccessDeniedException::class);
         $api->createResendIntake($this->project, 'Blocked');
+    }
+
+    public function testGroupManagerCanActivateOnlyWithMatchingConfirmation(): void
+    {
+        $user = $this->authenticate('manager');
+        $group = $this->container['groupModel']->create('Editors');
+        $this->container['groupMemberModel']->addUser($group, $user);
+        $this->container['projectGroupRoleModel']->addGroup($this->project, $group, Role::PROJECT_MANAGER);
+        $api = new IntakeProcedure($this->container);
+        self::assertTrue(method_exists($api, 'createPacketFormDraft'));
+        $draft = $api->createPacketFormDraft($this->project, 'Feedback', 'https://site.example', 'name|Name|text|required');
+        $id = $draft['form_id'];
+        self::assertFalse($draft['enabled']);
+        self::assertSame('Feedback 2', $api->updatePacketFormDraft($this->project, $id, name: 'Feedback 2')['name']);
+        try {
+            $api->enablePacketForm($this->project, $id, 'wrong');
+            self::fail('Expected confirmation');
+        } catch (\InvalidArgumentException) {
+            self::assertFalse($api->getPacketForm($this->project, $id)['enabled']);
+        }
+        self::assertTrue($api->enablePacketForm($this->project, $id, $id)['enabled']);
+        self::assertFalse($api->disablePacketForm($this->project, $id)['enabled']);
+        $this->container['projectModel']->enablePublicAccess($this->project);
+        $this->expectException(\InvalidArgumentException::class);
+        $api->enablePacketForm($this->project, $id, $id);
     }
 }

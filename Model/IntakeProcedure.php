@@ -34,6 +34,25 @@ final class IntakeProcedure extends Base
         ]);
     }
 
+    public function createPacketFormDraft(mixed $projectId, string $name, string $origin, string $fields,
+        ?int $swimlaneId = null, ?int $columnId = null): array
+    {
+        return (new FormActions($this->container))->createDraft([
+            'project_id' => $this->authenticatedProject($projectId), 'name' => $name,
+            'origin' => $origin, 'fields' => $fields, 'swimlane_id' => $swimlaneId, 'column_id' => $columnId,
+        ]);
+    }
+
+    public function updatePacketFormDraft(mixed $projectId, string $formId, ?string $name = null, ?string $origin = null,
+        ?string $fields = null, ?int $swimlaneId = null, ?int $columnId = null): array
+    {
+        $changes = array_filter([
+            'name' => $name, 'origin' => $origin, 'fields' => $fields,
+            'swimlane_id' => $swimlaneId, 'column_id' => $columnId,
+        ], static fn ($value) => $value !== null);
+        return (new FormActions($this->container))->updateDraft($this->formArgs($projectId, $formId) + $changes);
+    }
+
     public function createResendIntake(mixed $projectId, string $name, ?int $swimlaneId = null, ?int $columnId = null): array
     {
         return (new FormActions($this->container))->createResend([
@@ -45,6 +64,15 @@ final class IntakeProcedure extends Base
     public function rotateResendIntakeToken(mixed $projectId, string $formId): array
     {
         return (new FormActions($this->container))->rotateResend($this->formArgs($projectId, $formId));
+    }
+
+    public function enablePacketForm(mixed $projectId, string $formId, string $confirm): array
+    {
+        $args = $this->formArgs($projectId, $formId);
+        if ($confirm !== $formId) {
+            throw new \InvalidArgumentException('Repeat formId as confirm.');
+        }
+        return (new FormActions($this->container))->enableForm($args);
     }
 
     public function disablePacketForm(mixed $projectId, string $formId): array

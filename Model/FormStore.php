@@ -70,7 +70,7 @@ final class FormStore extends Base
         return $this->insertForm($input, $createInbox, $this->definition($input));
     }
 
-    public function createResend(array $input, bool $createInbox): array
+    public function createResend(array $input, bool $createInbox, bool $enabled = true): array
     {
         $token = 'pkt_'.bin2hex(random_bytes(32));
         $id = $this->insertForm($input, $createInbox, [
@@ -78,7 +78,7 @@ final class FormStore extends Base
             'origin' => '',
             'field_definitions' => '{}',
             'resend_token_hash' => hash('sha256', $token),
-            'enabled' => 1,
+            'enabled' => (int) $enabled,
         ]);
         return ['form_id' => $id, 'token' => $token];
     }
@@ -148,7 +148,7 @@ final class FormStore extends Base
         }
         return $this->change($id, static function (array $form) use ($input): array {
             if ($form['enabled']) {
-                throw new InvalidArgumentException('This form is turned on. A person edits it in Settings > Packet.');
+                throw new InvalidArgumentException('This form is turned on. Disable it before editing the draft.');
             }
             if (self::isResend($form)) {
                 if (array_key_exists('origin', $input) || array_key_exists('fields', $input)) {

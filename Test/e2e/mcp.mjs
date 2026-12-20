@@ -39,14 +39,14 @@ async function refused(pattern, ...args) {
 }
 
 // What each credential sees.
-const ALL = ['packet_admin', 'packet_details', 'packet_disable', 'packet_forms', 'packet_rotate'];
+const ALL = ['packet_admin', 'packet_details', 'packet_disable', 'packet_enable', 'packet_forms', 'packet_rotate'];
 for (const [who, path, names] of [['operator', 'mcp/admin', ALL], ['operatorRead', 'mcp/admin', ['packet_details', 'packet_forms']],
-    ['member', 'mcp', ['packet_forms']], ['memberRead', 'mcp', ['packet_forms']]]) {
+    ['manager', 'mcp', ALL], ['member', 'mcp', ALL], ['memberRead', 'mcp', ['packet_details', 'packet_forms']]]) {
     const tools = (await rpc(who, path, 'tools/list')).result.tools.filter(tool => tool.name.startsWith('packet_'));
     assert.deepEqual(tools.map(tool => tool.name).sort(), names, who);
     for (const tool of tools) {
         assert.equal(tool.annotations.readOnlyHint, ['packet_details', 'packet_forms'].includes(tool.name));
-        assert.equal(tool.annotations.destructiveHint, ['packet_disable', 'packet_rotate'].includes(tool.name));
+        assert.equal(tool.annotations.destructiveHint, ['packet_disable', 'packet_enable', 'packet_rotate'].includes(tool.name));
         const bytes = Buffer.byteLength(JSON.stringify(tool.inputSchema));
         assert.ok(bytes < 5000, tool.name);
         if (who === 'operator') {
@@ -54,7 +54,7 @@ for (const [who, path, names] of [['operator', 'mcp/admin', ALL], ['operatorRead
         }
     }
 }
-console.log('PASS tools/list: 5 tools for an admin, 2 reads for a read-only admin token, 1 for a member');
+console.log('PASS tools/list: 6 tools for write tokens, 2 for read-only tokens');
 
 const website = createServer((_request, response) => {
     response.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
@@ -89,7 +89,7 @@ try {
     await refused(/Access denied/, 'outside', 'packet_disable', { action: 'disable', ...form, confirm: form.form_id });
     await refused(/Access denied/, 'outside', 'packet_details', { action: 'inspect', ...form, project_id: other });
     await refused(/Access denied/, 'member', 'packet_forms', { action: 'list', project_id: other }, 'mcp');
-    await refused(/not found|unknown/i, 'member', 'packet_details', { action: 'list' }, 'mcp');
+    await refused(/Access denied/i, 'member', 'packet_details', { action: 'list' }, 'mcp');
     await refused(/40[13]|admin|denied/i, 'member', 'packet_details', { action: 'list' });
     await refused(/not found|unknown|read/i, 'operatorRead', 'packet_admin', { action: 'update_draft', ...form, name: 'Taken' });
     await refused(/not found|unknown|read/i, 'operatorRead', 'packet_disable', { action: 'disable', ...form, confirm: form.form_id });
@@ -151,7 +151,18 @@ try {
     assert.equal((await ok('operator', 'packet_details', { action: 'list', offset: 1 })).forms[0].form_id, form.form_id);
     assert.equal((await ok('operator', 'packet_details', { action: 'inspect', form_id: listed.forms[0].form_id })).name, 'By hand');
     console.log('PASS packet_details lists and inspects a form made in the browser');
-    const mail = await ok('operator', 'packet_admin', { action: 'create_resend', name: 'Leads' });
+    const manager = (tool, args) => ok('manager', tool, args, 'mcp');
+    const activation = {action: 'enable', ...form, confirm: form.form_id};
+    await refused(/Access denied/i, 'member', 'packet_enable', activation, 'mcp');
+    await refused(/not found|unknown|read/i, 'managerRead', 'packet_enable', activation, 'mcp');
+    await refused(/confirm/i, 'manager', 'packet_enable', {action: 'enable', ...form}, 'mcp');
+    await refused(/confirm/i, 'manager', 'packet_enable', {...activation, confirm: 'wrong'}, 'mcp');
+    assert.equal(await send(), 404);
+    await manager('packet_enable', activation);
+    assert.equal(await send(), 202);
+    await manager('packet_disable', {...activation, action: 'disable'});
+    console.log('PASS confirmed project manager website activation over /mcp');
+    const mail = await manager('packet_admin', { action: 'create_resend', name: 'Leads' });
     assert.ok(mail.token?.startsWith('pkt_'));
     assert.equal(mail.action_url, board + 'form-intake/resend/emails');
     assert.equal(mail.action_url, mail.base_url + '/emails');
@@ -165,6 +176,9 @@ try {
         assert.equal(response.headers.has('set-cookie'), false);
         return response.json();
     };
+    assert.equal(mail.enabled, false);
+    await post(mail.token, 401);
+    await manager('packet_enable', {action: 'enable', form_id: mail.form_id, confirm: mail.form_id});
     const receipt = await post(mail.token, 200);
     assert.ok(receipt.id);
     assert.deepEqual(await post(mail.token, 200), receipt);
@@ -172,7 +186,7 @@ try {
     const details = await ok('operatorRead', 'packet_details', { action: 'inspect', ...target });
     assert.ok(!('token' in details) && !('resend_token_hash' in details));
     await refused(/confirm/, 'operator', 'packet_rotate', { action: 'rotate_resend', ...target });
-    const rotated = await ok('operator', 'packet_rotate', { action: 'rotate_resend', ...target, confirm: mail.form_id });
+    const rotated = await manager('packet_rotate', { action: 'rotate_resend', ...target, confirm: mail.form_id });
     await post(mail.token, 401);
     assert.deepEqual(await post(rotated.token, 200), receipt);
     await ok('operator', 'packet_disable', { action: 'disable', ...target, confirm: mail.form_id });
@@ -189,6 +203,11 @@ try {
         return data.result;
     };
     const created = await api('createResendIntake', {name: 'RPC Mail'});
+    assert.equal(created.enabled, false);
+    await api('enablePacketForm', {formId: created.form_id, confirm: created.form_id});
+    const site = await api('createPacketFormDraft', {name: 'RPC site', origin, fields: 'email|Email|email|required'});
+    assert.equal(site.enabled, false);
+    assert.equal((await api('updatePacketFormDraft', {formId: site.form_id, name: 'Site edited'})).name, 'Site edited');
     await post(created.token, 200);
     assert.equal((await api('getPacketForm', {formId: created.form_id})).enabled, true);
     assert.equal((await api('disablePacketForm', {formId: created.form_id})).enabled, false);

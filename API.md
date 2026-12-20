@@ -2,7 +2,7 @@
 
 For server-side email forms, see [Resend email capture](#resend-email-capture). The following website examples use the public, origin-checked endpoint.
 
-Packet sends text from your website to a Kanboard task. An instance administrator creates the intake, sets its allowed website origin, defines its fields, and selects a project, swimlane, and column. Copy the exact action URL from the intake settings and enable the intake when the form is ready.
+Packet sends text from your website to a Kanboard task. A project manager or instance administrator creates the intake, sets its allowed website origin, defines its fields, and selects a project, swimlane, and column. Copy the exact action URL from the intake settings and enable the intake when the form is ready.
 
 ## HTML form
 
@@ -127,11 +127,11 @@ The shared application quotas are 10 attempts per source and 60 per form in each
 
 ## Building and testing forms over MCP
 
-Install Packet 1.2 and McpServer 0.7.0 or newer on the same Kanboard instance.
+Install Packet 1.3 and McpServer 0.7.0 or newer on the same Kanboard instance.
 Create a named read-write MCP token. Use a test project with public sharing
 disabled. The calling account needs direct or group membership.
 
-1. In a client connected to `/mcp/admin`, an app administrator can call
+1. On `/mcp`, a project manager or app administrator in the project can call
    `packet_admin` with the following arguments. Keep the returned `form_id`.
    Omitting both destination IDs creates or reuses Inbox.
    To route to existing columns, specify both `swimlane_id` and `column_id`.
@@ -161,22 +161,23 @@ disabled. The calling account needs direct or group membership.
    public submission quota. Use a unique name per project. A repeated name
    returns `ambiguous_name`. A populated honeypot returns `honeypot`.
 
-3. An administrator can read the settings with `packet_details` and
+3. A project manager or administrator in the project can read the settings with `packet_details` and
    `{"action":"inspect","project_id":12,"form_id":"<form_id>"}`. The result has
    the `action_url` and the `example_html` for the website. `destination_ok` is
    false when the project is closed or shared publicly, or the swimlane is
    inactive: submissions are then refused with status 503. The `list` action of
    the same tool finds forms that were made in the browser.
 
-4. A person opens `settings_url`, checks the destination and origin, then
-   enables submissions. To test the website, submit from the configured origin
+4. Check the origin, fields and destination. Call `packet_enable` with
+   `{"action":"enable","project_id":12,"form_id":"<form_id>","confirm":"<form_id>"}`.
+   The global `settings_url` is an alternative for instance admins. To test the website, submit from the configured origin
    with synthetic data and confirm one task appears in the chosen column. This
    step exercises the origin policy, quota and task creation. Keep MCP
    credentials out of website code.
 
-5. To stop a form, for example during a spam attack, an administrator calls
+5. To stop a form, for example during a spam attack, a project manager or administrator calls
    `packet_disable` and repeats the form id as `confirm`. Visitors get status
-   404 from then on. Only a person can turn the form on again.
+   404 from then on. Repeat step 4 to resume.
 
    ```json
    {"action":"disable","project_id":12,"form_id":"<form_id>","confirm":"<form_id>"}
@@ -191,14 +192,20 @@ Use this endpoint for a server-side contact form that currently calls [Resend Se
 Choose one setup path. Set Kanboard's application URL to the externally reachable HTTPS address first. Use an active project with public sharing disabled.
 
 - **Settings → Packet**. Select a project and **Resend API**, then **Configure form**. Choose the task title and destination, then select **Create form**.
-- **MCP**. An app admin with project membership and a named write token calls `packet_admin` on `/mcp/admin` with `{"action":"create_resend","project_id":12,"name":"Website leads"}`. Use both `swimlane_id` and `column_id` for an existing destination. Omit both to create or reuse Inbox.
-- **JSON-RPC**. An app admin in the project calls `jsonrpc.php` with their username and personal API token over HTTP Basic. Omit both destination IDs for Inbox, or pass `swimlaneId` and `columnId` together.
+- **MCP**. A project manager or app admin in the project uses a named write token to call `packet_admin` on `/mcp` with `{"action":"create_resend","project_id":12,"name":"Website leads"}`. Use both `swimlane_id` and `column_id` for an existing destination. Omit both to create or reuse Inbox.
+- **JSON-RPC**. A project manager or app admin in the project calls `jsonrpc.php` with their username and personal API token over HTTP Basic. Omit both destination IDs for Inbox, or pass `swimlaneId` and `columnId` together.
 
 ```json
 {"jsonrpc":"2.0","id":1,"method":"createResendIntake","params":{"projectId":12,"name":"Website leads"}}
 ```
 
-A successful creation returns an **active** intake with `form_id`, `settings_url`, `action_url`, `base_url` and a one-time `token`. Invalid settings return `created: false` with an error. Save the Packet token directly in server-side secret storage. Creation and rotation responses contain the secret, so use a trusted client and exclude those results from transcripts and logs. Never put a real Resend key, personal API token or MCP token in a submission.
+The Settings flow starts immediately. MCP and JSON-RPC return a **disabled** intake with `form_id`, `settings_url`, `action_url`, `base_url` and a one-time `token`. Invalid settings return `created: false` with an error. Save the Packet token directly in server-side secret storage. Creation and rotation responses contain the secret, so use a trusted client and exclude those results from transcripts and logs. Never put a real Resend key, personal API token or MCP token in a submission.
+
+After saving the token and inspecting the destination, use `packet_enable` as in step 4 above or send this JSON-RPC request. The same confirmation applies to website forms. The [procedure list](README.md#native-kanboard-json-rpc) covers creating and updating website drafts.
+
+```json
+{"jsonrpc":"2.0","id":2,"method":"enablePacketForm","params":{"projectId":12,"formId":"<form_id>","confirm":"<form_id>"}}
+```
 
 ### Switch the endpoint and key
 
@@ -243,9 +250,10 @@ const { data, error } = await leads.emails.send({
 | Read endpoints and routing without credentials | `packet_details inspect` | `getPacketForm` |
 | Check a synthetic JSON string without creating a task or consuming quota | `packet_forms validate` | `validatePacketForm` |
 | Replace a lost or compromised token immediately | `packet_rotate rotate_resend` | `rotateResendIntakeToken` |
+| Start or resume submissions | `packet_enable enable` | `enablePacketForm` |
 | Stop submissions | `packet_disable disable` | `disablePacketForm` |
 
-Use `project_id` and `form_id` on MCP, or `projectId` and `formId` on JSON-RPC. Listing takes the project and optional pagination. Validation takes the project, unique form `name` and `body` string. Members can validate. Other operations in the table require an app admin in the project. MCP reads accept read-only tokens. For either MCP write in the table, repeat `form_id` as `confirm`. Rotation preserves the enabled state. Only a person can re-enable a disabled form in Settings.
+Use `project_id` and `form_id` on MCP, or `projectId` and `formId` on JSON-RPC. Listing takes the project and optional pagination. Validation takes the project, unique form `name` and `body` string. Members can validate. Other operations in the table require a project manager or app admin in the project. MCP reads accept read-only tokens. For each MCP write in the table, repeat `form_id` as `confirm`. Rotation preserves the enabled state.
 
 ```json
 {"action":"validate","project_id":12,"name":"Website leads","body":"{\"from\":\"a@example.org\",\"to\":\"b@example.org\",\"subject\":\"Test\",\"text\":\"Hello\"}"}

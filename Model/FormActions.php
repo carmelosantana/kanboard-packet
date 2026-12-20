@@ -7,6 +7,7 @@ namespace Kanboard\Plugin\Packet\Model;
 use InvalidArgumentException;
 use JsonRPC\Exception\AccessDeniedException;
 use Kanboard\Core\Base;
+use Kanboard\Core\Security\Role;
 
 /** Shared actions after transport authentication. Check role and project on every call. */
 final class FormActions extends Base
@@ -40,7 +41,7 @@ final class FormActions extends Base
 
     public function listFormDetails(array $args): array
     {
-        $project = $this->adminProject($args);
+        $project = $this->managedProject($args);
         [$limit, $offset] = self::page($args);
         $forms = (new FormStore($this->container))->list($project, $limit + 1, $offset);
         return [
@@ -78,7 +79,7 @@ final class FormActions extends Base
 
     public function createDraft(array $args): array
     {
-        $project = $this->adminProject($args);
+        $project = $this->managedProject($args);
         $store = new FormStore($this->container);
         $inbox = !isset($args['swimlane_id']) && !isset($args['column_id']);
         try {
@@ -100,10 +101,10 @@ final class FormActions extends Base
 
     public function createResend(array $args): array
     {
-        $project = $this->adminProject($args);
+        $project = $this->managedProject($args);
         $inbox = !isset($args['swimlane_id']) && !isset($args['column_id']);
         try {
-            $issued = (new FormStore($this->container))->createResend($args, $inbox);
+            $issued = (new FormStore($this->container))->createResend($args, $inbox, enabled: false);
         } catch (InvalidArgumentException $error) {
             return ['created' => false, 'error' => $error->getMessage()];
         }
@@ -115,6 +116,16 @@ final class FormActions extends Base
         $form = $this->form($args);
         $token = (new FormStore($this->container))->rotateResend($form['public_id']);
         return ['token' => $token] + $this->inspectForm($args);
+    }
+
+    /** McpServer verifies confirm before dispatch. IntakeProcedure checks it for JSON-RPC. */
+    public function enableForm(array $args): array
+    {
+        $form = $this->form($args);
+        if (!(new FormStore($this->container))->update($form['public_id'], ['enabled' => true])) {
+            throw new AccessDeniedException();
+        }
+        return $this->inspectForm($args);
     }
 
     public function disableForm(array $args): array
@@ -132,10 +143,10 @@ final class FormActions extends Base
         ];
     }
 
-    /** The form, when the caller is an app admin in its project. */
+    /** Resolve a form within the project the caller manages. */
     private function form(array $args): array
     {
-        $project = $this->adminProject($args);
+        $project = $this->managedProject($args);
         $form = (new FormStore($this->container))->find($args['form_id']);
         if ($form === null || $form['project_id'] !== $project) {
             throw new AccessDeniedException();
@@ -154,12 +165,14 @@ final class FormActions extends Base
         return [min(100, max(1, $args['limit'] ?? 50)), max(0, $args['offset'] ?? 0)];
     }
 
-    private function adminProject(array $args): int
+    private function managedProject(array $args): int
     {
-        if (!$this->userSession->isAdmin()) {
+        $project = $this->project($args);
+        if (!$this->userSession->isAdmin()
+            && $this->projectUserRoleModel->getUserRole($project, (int) $this->userSession->getId()) !== Role::PROJECT_MANAGER) {
             throw new AccessDeniedException();
         }
-        return $this->project($args);
+        return $project;
     }
 
     private function project(array $args): int

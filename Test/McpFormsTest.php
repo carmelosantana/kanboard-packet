@@ -45,7 +45,7 @@ final class McpFormsTest extends Base
         $this->login('operator', Role::APP_ADMIN, Role::PROJECT_MEMBER);
     }
 
-    // Kills: a missing session check, a missing membership check, and isAdmin() dropped from the details and writes.
+    // Kills: a missing session check, a missing membership check, or treating an app manager as a project manager.
     public function testEachToolChecksItsRoleOnEveryCall(): void
     {
         $callers = [
@@ -53,6 +53,7 @@ final class McpFormsTest extends Base
             'admin outside the project' => [Role::APP_ADMIN, null],
             'project manager' => [Role::APP_USER, Role::PROJECT_MANAGER],
             'app manager in the project' => [Role::APP_MANAGER, Role::PROJECT_MANAGER],
+            'app manager only' => [Role::APP_MANAGER, Role::PROJECT_MEMBER],
             'member' => [Role::APP_USER, Role::PROJECT_MEMBER],
             'viewer' => [Role::APP_USER, Role::PROJECT_VIEWER],
             'outsider' => [Role::APP_USER, null],
@@ -71,6 +72,7 @@ final class McpFormsTest extends Base
             'updateDraft' => $form + ['name' => 'Renamed'],
             'createResend' => $project + ['name' => 'Mail'],
             'rotateResend' => $project + ['form_id' => $resend['form_id']],
+            'enableForm' => $form,
             'disableForm' => $form,
         ];
         self::assertSame(array_keys($calls), array_keys($this->handlers));
@@ -79,12 +81,13 @@ final class McpFormsTest extends Base
             if ($roles !== null) {
                 $this->login(str_replace(' ', '-', $who), ...$roles);
             }
+            $manager = in_array($who, ['admin member', 'project manager', 'app manager in the project'], true);
             $before = $this->snapshot();
             foreach ($calls as $handler => $args) {
-                $allowed = $who === 'admin member' || (in_array($handler, $reads, true) && $roles !== null && $roles[1] !== null);
+                $allowed = $manager || (in_array($handler, $reads, true) && $roles !== null && $roles[1] !== null);
                 self::assertSame($allowed, $this->allowed($handler, $args), "$who $handler");
             }
-            if ($who !== 'admin member') {
+            if (!$manager) {
                 self::assertSame($before, $this->snapshot(), $who);
             }
         }
@@ -96,7 +99,7 @@ final class McpFormsTest extends Base
         $before = $this->snapshot();
         $this->forms->update($this->foreign, ['enabled' => true]);
         foreach ([$this->foreign, str_repeat('0', 32), 'x', '', strtoupper($this->form), $this->form."\n"] as $id) {
-            foreach (['inspectForm' => [], 'updateDraft' => ['name' => 'Taken'], 'disableForm' => []] as $handler => $args) {
+            foreach (['inspectForm' => [], 'updateDraft' => ['name' => 'Taken'], 'enableForm' => [], 'disableForm' => []] as $handler => $args) {
                 self::assertFalse($this->allowed($handler, ['project_id' => $this->project, 'form_id' => $id] + $args), "$handler $id");
             }
         }
@@ -306,13 +309,16 @@ final class McpFormsTest extends Base
     }
 
     // Kills: any handler that passes an enabled argument on.
-    public function testNoHandlerTurnsAnExistingFormOn(): void
+    public function testNoOtherHandlerTurnsAnExistingFormOn(): void
     {
         $args = ['project_id' => $this->project, 'form_id' => $this->form, 'name' => 'Contact', 'origin' => self::ORIGIN,
             'fields' => self::FIELDS, 'body' => 'email=a%40example.org', 'enabled' => true, 'limit' => 5];
         $mail = $this->forms->createResend($args, true);
         $this->forms->update($mail['form_id'], ['enabled' => false]);
         foreach ($this->handlers as $action => $handler) {
+            if ($action === 'enableForm') {
+                continue;
+            }
             $target = $action === 'rotateResend' ? ['form_id' => $mail['form_id']] + $args : $args;
             foreach ([true, '1', 1] as $enabled) {
                 $handler(['enabled' => $enabled] + $target);
@@ -432,7 +438,7 @@ final class McpFormsTest extends Base
         $created = $this->handlers['createResend']($project + ['name' => 'Leads']);
         $args = $project + ['form_id' => $created['form_id']];
         self::assertSame('resend', $created['type']);
-        self::assertTrue($created['enabled']);
+        self::assertFalse($created['enabled']);
         self::assertArrayNotHasKey('example_html', $created);
         self::assertStringContainsString('resend', $created['action_url']);
         $token = $created['token'];
@@ -444,13 +450,15 @@ final class McpFormsTest extends Base
         self::assertTrue($this->handlers['validateForm']($input + ['body' => '{"from":"from@example.org","to":"to@example.org","subject":"Hi","text":"Hello"}'])['valid']);
         self::assertFalse($this->handlers['validateForm']($input + ['body' => '{}'])['valid']);
         self::assertSame(0, $this->container['db']->table('tasks')->count());
+        self::assertNull($this->forms->authenticatedResend($token));
+        self::assertTrue($this->handlers['enableForm']($args)['enabled']);
         $replacement = $this->handlers['rotateResend']($args);
         self::assertNull($this->forms->authenticatedResend($token));
         self::assertNotNull($this->forms->authenticatedResend($replacement['token']));
         self::assertFalse($this->allowed('rotateResend', ['project_id' => $this->other] + $args));
         $this->handlers['disableForm']($args);
         self::assertNull($this->forms->authenticatedResend($replacement['token']));
-        $this->login('builder', Role::APP_USER, Role::PROJECT_MANAGER);
+        $this->login('builder', Role::APP_USER, Role::PROJECT_MEMBER);
         self::assertFalse($this->allowed('createResend', $input));
         self::assertFalse($this->allowed('rotateResend', $args));
     }

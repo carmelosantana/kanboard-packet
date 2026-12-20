@@ -37,8 +37,11 @@ final class Plugin extends Base
                 'getPacketForms' => $procedure->getPacketForms(...),
                 'getPacketForm' => $procedure->getPacketForm(...),
                 'validatePacketForm' => $procedure->validatePacketForm(...),
+                'createPacketFormDraft' => $procedure->createPacketFormDraft(...),
+                'updatePacketFormDraft' => $procedure->updatePacketFormDraft(...),
                 'createResendIntake' => $procedure->createResendIntake(...),
                 'rotateResendIntakeToken' => $procedure->rotateResendIntakeToken(...),
+                'enablePacketForm' => $procedure->enablePacketForm(...),
                 'disablePacketForm' => $procedure->disablePacketForm(...),
             ]);
         }
@@ -56,6 +59,7 @@ final class Plugin extends Base
             'updateDraft' => $forms->updateDraft(...),
             'createResend' => $forms->createResend(...),
             'rotateResend' => $forms->rotateResend(...),
+            'enableForm' => $forms->enableForm(...),
             'disableForm' => $forms->disableForm(...),
         ];
     }

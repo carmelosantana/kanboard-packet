@@ -41,21 +41,23 @@ final class McpManifestTest extends Base
             'packet_admin update_draft' => ['required' => ['project_id', 'form_id'], 'optional' => ['name', 'origin', 'fields', 'swimlane_id', 'column_id']],
             'packet_admin create_resend' => ['required' => ['project_id', 'name'], 'optional' => ['swimlane_id', 'column_id']],
             'packet_rotate rotate_resend' => ['required' => ['project_id', 'form_id'], 'optional' => []],
+            'packet_enable enable' => ['required' => ['project_id', 'form_id'], 'optional' => []],
             'packet_disable disable' => ['required' => ['project_id', 'form_id'], 'optional' => []],
         ], $actions);
     }
 
-    // Kills: a write open to read-only tokens, an unconfirmed disable, and an admin tool on the member endpoint.
+    // Kills: a write open to read-only tokens, an unconfirmed disable, or a missing full profile.
     public function testToolsDeclareTheirEffectsAndAudience(): void
     {
         $tools = array_column(self::manifest()['tools'], null, 'name');
         $seen = array_map(static fn (array $tool): array => [$tool['profiles'], $tool['readTokens'] ?? false, $tool['annotations'], $tool['confirm'] ?? null], $tools);
         self::assertSame([
             'packet_forms' => [['full', 'admin'], true, ['readOnlyHint' => true], null],
-            'packet_details' => [['admin'], true, ['readOnlyHint' => true], null],
-            'packet_admin' => [['admin'], false, ['readOnlyHint' => false], null],
-            'packet_rotate' => [['admin'], false, ['readOnlyHint' => false, 'destructiveHint' => true], 'form_id'],
-            'packet_disable' => [['admin'], false, ['readOnlyHint' => false, 'destructiveHint' => true], 'form_id'],
+            'packet_details' => [['full', 'admin'], true, ['readOnlyHint' => true], null],
+            'packet_admin' => [['full', 'admin'], false, ['readOnlyHint' => false], null],
+            'packet_rotate' => [['full', 'admin'], false, ['readOnlyHint' => false, 'destructiveHint' => true], 'form_id'],
+            'packet_enable' => [['full', 'admin'], false, ['readOnlyHint' => false, 'destructiveHint' => true], 'form_id'],
+            'packet_disable' => [['full', 'admin'], false, ['readOnlyHint' => false, 'destructiveHint' => true], 'form_id'],
         ], $seen);
         foreach ($tools as $name => $tool) {
             $used = array_unique(array_merge(...array_map(static fn (array $action): array => array_merge(...array_values($action['params'])), $tool['actions'])));
