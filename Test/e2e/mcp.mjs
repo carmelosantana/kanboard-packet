@@ -106,10 +106,10 @@ try {
     await admin.goto(seen.settings_url);
     assert.equal(await admin.getByLabel('Form action URL').inputValue(), seen.action_url);
     assert.equal(await admin.getByLabel('Example HTML').inputValue(), seen.example_html);
-    await admin.getByLabel('Accept submissions').check();
-    await admin.getByRole('button', { name: 'Save form' }).click();
-    await admin.getByText('Form settings saved.').waitFor();
-    assert.equal(await admin.getByLabel('Accept submissions').isChecked(), true);
+    await admin.getByLabel('I have reviewed this form and want to accept submissions').check();
+    await admin.getByRole('button', { name: 'Enable form' }).click();
+    await admin.getByText('Form enabled.').waitFor();
+    await admin.getByRole('button', { name: 'Disable form' }).waitFor();
     await refused(/turned on/, 'operator', 'packet_admin', { action: 'update_draft', ...form, origin: 'https://evil.example' });
 
     // A visitor sends the markup the tool returned.
@@ -218,9 +218,9 @@ try {
     assert.equal(await admin.getByLabel('Resend POST URL').count(), 1);
     assert.equal(await admin.getByLabel('Resend POST URL').inputValue(), mail.action_url);
     assert.equal(await admin.getByLabel('Example HTML').count(), 0);
-    await admin.getByLabel('Accept submissions').check();
-    await admin.getByRole('button', { name: 'Save form' }).click();
-    await admin.getByText('Form settings saved.').waitFor();
+    await admin.getByLabel('I have reviewed this form and want to accept submissions').check();
+    await admin.getByRole('button', { name: 'Enable form' }).click();
+    await admin.getByText('Form enabled.').waitFor();
     await post(rotated.token, 200);
     await admin.getByText('Back to forms').click();
     await admin.getByLabel('Form type').selectOption('resend');
@@ -229,8 +229,12 @@ try {
     await admin.getByLabel('Routing').selectOption('inbox');
     await admin.getByRole('button', { name: 'Create form' }).click();
     const manual = await admin.getByLabel('Server token').inputValue();
+    await post(manual, 401);
+    await admin.getByLabel('I have reviewed this form and want to accept submissions').check();
+    await admin.getByRole('button', { name: 'Enable form' }).click();
+    await admin.getByText('Form enabled.').waitFor();
     await post(manual, 200);
-    console.log('PASS Resend settings show the endpoint, allow reactivation and issue a working token');
+    console.log('PASS Resend settings start disabled, require confirmation to activate, and issue a working token');
 } finally {
     await browser.close();
     website.close();
