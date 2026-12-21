@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.4.0 — 2026-12-21
+
+- Website forms can send a task link to a configured recipient after a submission commits. Notifications are off by default. A mail failure leaves the accepted task intact.
+
 ## 1.3.0 — 2026-12-20
 
 - Capture one Resend-compatible email as one Kanboard task. Schema 2 adds form token hashes and 24-hour retry receipts.

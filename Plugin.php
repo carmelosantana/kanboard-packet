@@ -73,7 +73,7 @@ final class Plugin extends Base
     }
 
     public function getPluginName(): string { return 'Packet'; }
-    public function getPluginVersion(): string { return '1.3.0'; }
+    public function getPluginVersion(): string { return '1.4.0'; }
     public function getPluginAuthor(): string { return 'Carmelo Santana'; }
     public function getPluginDescription(): string { return 'Accept website forms and Resend email submissions as Kanboard tasks.'; }
     public function getPluginHomepage(): string { return 'https://github.com/carmelosantana/kanboard-packet'; }
