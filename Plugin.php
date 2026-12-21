@@ -9,11 +9,19 @@ use Kanboard\Core\Security\Role;
 use Kanboard\Plugin\Packet\Http\IntakeRouter;
 use Kanboard\Plugin\Packet\Model\IntakeProcedure;
 use Kanboard\Plugin\Packet\Model\FormActions;
+use Kanboard\Plugin\Packet\Model\FormNotification;
 
 final class Plugin extends Base
 {
     public function initialize(): void
     {
+        $mailConfig = getenv('PACKET_MAIL_CONFIG');
+        if (is_string($mailConfig) && $mailConfig !== '') {
+            $this->container['packetNotify'] = $this->container->protect(static function (string $formId, int $taskId) use ($mailConfig): void {
+                $config = json_decode(file_get_contents($mailConfig), true, flags: JSON_THROW_ON_ERROR);
+                (new FormNotification())->send($config, $formId, $taskId);
+            });
+        }
         $router = $this->router;
         // Preserve dispatch behavior from any router already installed by another plugin.
         unset($this->container['router']);

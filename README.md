@@ -8,7 +8,7 @@ Packet requires Kanboard 1.2.47 or newer and PHP 8.4 or newer. Install it from M
 
 ## Capture a Resend message as a task
 
-In **Settings → Packet**, choose **Resend API**, name the form and choose its destination. New forms start disabled. Save the server token shown once, review the destination, then confirm activation under **Accept submissions**. Replace the contact form backend's Resend endpoint and key with the Packet URL and token. Each accepted message becomes one task. **Packet does not send email.** Keep a separate mail client for password resets and receipts.
+In **Settings → Packet**, choose **Resend API**, name the form and choose its destination. New forms start disabled. Save the server token shown once, review the destination, then confirm activation under **Accept submissions**. Replace the contact form backend's Resend endpoint and key with the Packet URL and token. Each accepted message becomes one task. **Resend capture does not forward email.** Keep a separate mail client for password resets and receipts.
 
 See [Resend setup and agent examples](API.md#resend-email-capture) and the [provider comparison and SMTP design](RESEARCH.md).
 
@@ -20,6 +20,42 @@ See [Resend setup and agent examples](API.md#resend-email-capture) and the [prov
 4. Copy the action URL or example HTML into your website. Confirm activation under **Accept submissions** and send a test entry from the published page.
 
 Use the [submission API guide](API.md) for plain HTML, browser JavaScript, WordPress, response codes, and deployment limits. There is no Kanboard login or API key in the website form.
+
+## Optional website form notifications
+
+By default a submission only creates a task. To send a notification as well, configure
+the server and queue workers with `PACKET_MAIL_CONFIG`, an absolute path to a private
+JSON file outside the web root. Give only the Kanboard processes read access. Each
+key is a website form's 32-character public ID. Omit forms that should stay silent.
+
+```json
+{
+  "0123456789abcdef0123456789abcdef": {
+    "endpoint": "https://mail.example.org/emails",
+    "key": "REPLACE_WITH_A_SCOPED_OUTBOUND_KEY",
+    "board": "https://board.example.org",
+    "from": "forms@mail.example.org",
+    "to": "owner@example.org"
+  }
+}
+```
+
+The endpoint must support HTTPS, bearer authentication, an Idempotency-Key header
+and a Resend-style JSON response containing an id. Use a dedicated outgoing key.
+Keep it out of browser code, inbound capture tokens, tasks, and source control.
+Replace the file atomically when changing a route. The worker reads it at execution
+time, so drain any pending jobs before changing recipients.
+
+After a website task commits, Packet submits a Kanboard job containing the form ID
+and task ID. Without a queue driver Kanboard runs the job synchronously, which can
+add up to 13 seconds to the request. The PHP cURL extension is required for delivery.
+The notification contains a link to the private task. Visitor fields never decide
+the sender, recipient, or message content. Replaying the job uses the same key
+for the same form and task. Duplicate protection depends on the endpoint.
+
+Mail errors are logged by task ID and leave the accepted task and response intact.
+There is no automatic delivery retry in Packet. Rejected submissions, honeypot
+responses and Resend capture do not send notifications.
 
 ## MCP tools
 

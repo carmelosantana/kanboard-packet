@@ -131,6 +131,21 @@ final class SubmissionServiceTest extends Base
         self::assertSame(7, (int) $task['score']);
     }
 
+    public function testNotificationRunsOnlyForCommittedWebsiteTask(): void
+    {
+        $calls = [];
+        $this->container['packetNotify'] = $this->container->protect(function (string $form, int $task) use (&$calls): void {
+            $calls[] = [$form, $task, $this->container['db']->getConnection()->inTransaction()];
+            throw new RuntimeException('mail service unavailable');
+        });
+        $body = 'reply=person%40example.org&message=Hello';
+        self::assertSame(422, $this->submit('message=Hello')['status']);
+        self::assertSame(202, $this->submit($body.'&_intake_trap=spam')['status']);
+        self::assertSame(202, $this->submit($body)['status']);
+        $task = $this->container['db']->table(TaskModel::TABLE)->findOne();
+        self::assertSame([[$this->formId, (int) $task['id'], false]], $calls);
+    }
+
     private function submit(string $body, string $origin = 'https://website.example', string $type = 'application/x-www-form-urlencoded'): array
     {
         return $this->service->handle($this->formId, $origin, $type, '192.0.2.1', static fn (): string => $body, 1200);

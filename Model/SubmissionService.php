@@ -6,6 +6,7 @@ namespace Kanboard\Plugin\Packet\Model;
 
 use InvalidArgumentException;
 use Kanboard\Core\Base;
+use Kanboard\Plugin\Packet\Job\FormNotificationJob;
 use Throwable;
 
 final class SubmissionService extends Base
@@ -93,6 +94,13 @@ final class SubmissionService extends Base
         });
         if ($taskId > 0) {
             $creation->notifyAfterCommit($taskId);
+            if (isset($this->container['packetNotify'])) {
+                try {
+                    $this->queueManager->push((new FormNotificationJob($this->container))->withParams($form['public_id'], $taskId));
+                } catch (Throwable) {
+                    $this->logger->error('Packet notification queue failed for task '.$taskId);
+                }
+            }
         }
         return $result;
     }
