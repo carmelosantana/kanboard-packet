@@ -156,14 +156,26 @@ final class SubmissionServiceTest extends Base
         $this->container['packetNotify'] = $this->container->protect(static function () use (&$calls): void {
             ++$calls;
         });
+        $notices = [];
+        $this->container['packetLimitNotice'] = $this->container->protect(static function (string $form, int $window) use (&$notices): void {
+            $notices[] = [$form, $window];
+        });
         $limit = \Kanboard\Plugin\Packet\Model\RateLimiter::NOTIFY_LIMIT;
-        for ($i = 0; $i <= $limit; ++$i) {
+        for ($i = 0; $i <= $limit + 2; ++$i) {
             $result = $this->service->handle($this->formId, 'https://website.example', 'application/x-www-form-urlencoded',
                 '192.0.2.1', static fn (): string => 'reply=person%40example.org&message=Hello', 3600 + $i * 60);
             self::assertSame(202, $result['status']);
         }
-        self::assertSame($limit + 1, $this->container['db']->table(TaskModel::TABLE)->count());
+        self::assertSame($limit + 3, $this->container['db']->table(TaskModel::TABLE)->count());
         self::assertSame($limit, $calls);
+        self::assertSame([[$this->formId, 3600]], $notices, 'one limit notice per form and window');
+        $hits = $this->container['db']->getConnection()->query("SELECT hits FROM packet_notify_limits WHERE form_id = '*'")->fetchColumn();
+        self::assertSame($limit, (int) $hits, 'the notice does not count against the caps');
+
+        $this->service->handle($this->formId, 'https://website.example', 'application/x-www-form-urlencoded',
+            '192.0.2.1', static fn (): string => 'reply=person%40example.org&message=Hello', 7200);
+        self::assertSame($limit + 1, $calls, 'the next hour sends again');
+        self::assertCount(1, $notices);
     }
 
     public function testFormsMissingFromTheMailConfigUseNoQuotaAndQueueNoJob(): void

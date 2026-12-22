@@ -71,13 +71,14 @@ final class MailConfigTest extends Base
         (new Plugin($this->container))->initialize();
         self::assertFalse(isset($this->container['packetMailConfig']));
         self::assertFalse(isset($this->container['packetNotify']));
+        self::assertFalse(isset($this->container['packetLimitNotice']));
     }
 
     private function boot(string $path): \Closure
     {
         putenv('PACKET_MAIL_CONFIG='.$path);
         (new Plugin($this->container))->initialize();
-        self::assertTrue(isset($this->container['packetNotify']));
+        self::assertTrue(isset($this->container['packetNotify'], $this->container['packetLimitNotice']));
         return fn (): array => $this->container['packetMailConfig'];
     }
 }

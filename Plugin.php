@@ -24,6 +24,9 @@ final class Plugin extends Base
             $this->container['packetNotify'] = $this->container->protect(static function (string $formId, int $taskId, int $createdAt) use ($container): void {
                 (new FormNotification())->send($container['packetMailConfig'], $formId, $taskId, $createdAt);
             });
+            $this->container['packetLimitNotice'] = $this->container->protect(static function (string $formId, int $window) use ($container): void {
+                (new FormNotification())->sendLimitNotice($container['packetMailConfig'], $formId, $window);
+            });
         }
         $router = $this->router;
         // Preserve dispatch behavior from any router already installed by another plugin.

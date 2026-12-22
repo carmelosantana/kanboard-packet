@@ -85,6 +85,43 @@ final class FormNotificationTest extends Base
         self::assertCount(3, $sent);
     }
 
+    public function testLimitNoticeGoesToTheFormsRecipientOncePerWindowKey(): void
+    {
+        $form = str_repeat('a', 32);
+        $calls = [];
+        $notify = new FormNotification(static function (...$args) use (&$calls): void {
+            $calls[] = $args;
+        });
+        $config = [$form => [
+            'endpoint' => 'https://mail.example.com/emails', 'key' => 'site-key', 'board' => 'https://board.example.com',
+            'from' => 'forms@mail.example.com', 'to' => 'admin@example.com',
+        ]];
+        $notify->sendLimitNotice($config, str_repeat('b', 32), 3600);
+        $notify->sendLimitNotice($config, $form, 3600);
+        self::assertCount(1, $calls);
+        [$url, $key, $id, $message] = $calls[0];
+        self::assertSame(['https://mail.example.com/emails', 'site-key', "packet-$form-limit-3600"], [$url, $key, $id]);
+        self::assertSame(['admin@example.com'], $message['to']);
+        self::assertSame('Form notification limit reached for this hour', $message['subject']);
+        self::assertStringContainsString('still create tasks', $message['text']);
+        self::assertStringContainsString('https://board.example.com', $message['text']);
+    }
+
+    public function testLimitNoticeJobLogsFailuresByForm(): void
+    {
+        $lines = [];
+        unset($this->container['logger']);
+        $this->container['logger'] = new class($lines) extends AbstractLogger {
+            public function __construct(private array &$lines) {}
+            public function log($level, $message, array $context = []): void { $this->lines[] = (string) $message; }
+        };
+        $this->container['packetLimitNotice'] = $this->container->protect(static function (): void {
+            throw new NotificationFailed(NotificationFailed::TIMEOUT);
+        });
+        (new \Kanboard\Plugin\Packet\Job\FormLimitNoticeJob($this->container))->execute(str_repeat('a', 32), 3600);
+        self::assertSame(['Packet limit notice failed for form '.str_repeat('a', 32).': '.NotificationFailed::TIMEOUT], $lines);
+    }
+
     public function testTaskWithoutACreationTimeIsRefused(): void
     {
         $form = str_repeat('a', 32);

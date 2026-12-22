@@ -7,6 +7,7 @@ namespace Kanboard\Plugin\Packet\Model;
 use InvalidArgumentException;
 use Kanboard\Core\Base;
 use Kanboard\Model\TaskModel;
+use Kanboard\Plugin\Packet\Job\FormLimitNoticeJob;
 use Kanboard\Plugin\Packet\Job\FormNotificationJob;
 use Throwable;
 
@@ -97,8 +98,13 @@ final class SubmissionService extends Base
             $creation->notifyAfterCommit($taskId);
             if ($this->notifies($form['public_id'])) {
                 try {
-                    if (!(new RateLimiter($this->db->getConnection()))->reserveNotification($form['public_id'], $now)) {
+                    $limiter = new RateLimiter($this->db->getConnection());
+                    if (!$limiter->reserveNotification($form['public_id'], $now)) {
                         $this->logger->error('Packet notification cap reached for task '.$taskId);
+                        $window = $limiter->limitNotice($form['public_id'], $now);
+                        if ($window !== null && isset($this->container['packetLimitNotice'])) {
+                            $this->queueManager->push((new FormLimitNoticeJob($this->container))->withParams($form['public_id'], $window));
+                        }
                         return $result;
                     }
                     $created = (int) $this->db->table(TaskModel::TABLE)->eq('id', $taskId)->findOneColumn('date_creation');

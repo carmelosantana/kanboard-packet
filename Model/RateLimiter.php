@@ -15,6 +15,7 @@ final class RateLimiter
     private const SOURCE_LIMIT = 10;
     private const FORM_LIMIT = 60;
     private const NOTIFY_BUCKET = -2;
+    private const NOTICE_BUCKET = -3;
     private const NOTIFY_WINDOW_SECONDS = 3600;
     public const NOTIFY_LIMIT = 30;
     public const NOTIFY_GLOBAL_LIMIT = 60;
@@ -45,6 +46,15 @@ final class RateLimiter
         // spent: the caps count attempts, not delivered mail.
         return $this->increment($driver, $formId, self::NOTIFY_BUCKET, $window, self::NOTIFY_LIMIT)
             && $this->increment($driver, self::ALL_FORMS, self::NOTIFY_BUCKET, $window, self::NOTIFY_GLOBAL_LIMIT, self::GLOBAL_TABLE);
+    }
+
+    /** The window start the first time a form is refused a notification in it, else null. Uses no notification slot. */
+    public function limitNotice(string $formId, ?int $now = null): ?int
+    {
+        $driver = $this->pdo->getAttribute(PDO::ATTR_DRIVER_NAME);
+        $now ??= $this->databaseTime($driver);
+        $window = intdiv($now, self::NOTIFY_WINDOW_SECONDS) * self::NOTIFY_WINDOW_SECONDS;
+        return $this->increment($driver, $formId, self::NOTICE_BUCKET, $window, 1) ? $window : null;
     }
 
     private function increment(string $driver, string $formId, int $bucket, int $window, int $limit, string $table = self::FORM_TABLE): bool

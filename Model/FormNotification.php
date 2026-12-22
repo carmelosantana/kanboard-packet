@@ -17,9 +17,49 @@ final class FormNotification
 
     public function send(array $config, string $formId, int $taskId, int $createdAt): void
     {
-        $site = $config[$formId] ?? null;
+        $site = self::site($config, $formId);
         if ($site === null) {
             return;
+        }
+        if ($taskId < 1 || $createdAt < 1) {
+            throw new RuntimeException('Invalid notification destination.');
+        }
+        $link = rtrim($site['board'], '/').'/?controller=TaskViewController&action=show&task_id='.$taskId;
+        $send = $this->transport ?? self::post(...);
+        $send($site['endpoint'], $site['key'], "packet-$formId-$taskId-$createdAt", [
+            'from' => $site['from'],
+            'to' => [$site['to']],
+            'subject' => "New form submission (#$taskId)",
+            'text' => "View the submission in Kanboard:\n$link",
+        ]);
+    }
+
+    /** Tells the form's recipient once per hourly window that later submissions in it send no mail. */
+    public function sendLimitNotice(array $config, string $formId, int $window): void
+    {
+        $site = self::site($config, $formId);
+        if ($site === null) {
+            return;
+        }
+        if ($window < 1) {
+            throw new RuntimeException('Invalid notification window.');
+        }
+        $send = $this->transport ?? self::post(...);
+        $send($site['endpoint'], $site['key'], "packet-$formId-limit-$window", [
+            'from' => $site['from'],
+            'to' => [$site['to']],
+            'subject' => 'Form notification limit reached for this hour',
+            'text' => "Packet has sent as many notifications this hour as it allows. Submissions still create tasks"
+                ." in Kanboard, and notifications resume next hour.\n".rtrim($site['board'], '/').'/',
+        ]);
+    }
+
+    /** The validated route for $formId, or null when the form is not configured. */
+    private static function site(array $config, string $formId): ?array
+    {
+        $site = $config[$formId] ?? null;
+        if ($site === null) {
+            return null;
         }
         foreach (['endpoint', 'board', 'from', 'to', 'key'] as $field) {
             if (!is_string($site[$field] ?? null) || $site[$field] === '' || preg_match('/[\x00-\x1f\x7f]/', $site[$field])) {
@@ -33,20 +73,13 @@ final class FormNotification
                 throw new RuntimeException('Expected an HTTPS URL.');
             }
         }
-        if (!filter_var($site['to'], FILTER_VALIDATE_EMAIL) || !FormStore::validId($formId) || $taskId < 1 || $createdAt < 1) {
+        if (!filter_var($site['to'], FILTER_VALIDATE_EMAIL) || !FormStore::validId($formId)) {
             throw new RuntimeException('Invalid notification destination.');
         }
         if (!self::validSender($site['from'])) {
             throw new RuntimeException('Invalid notification sender.');
         }
-        $link = rtrim($site['board'], '/').'/?controller=TaskViewController&action=show&task_id='.$taskId;
-        $send = $this->transport ?? self::post(...);
-        $send($site['endpoint'], $site['key'], "packet-$formId-$taskId-$createdAt", [
-            'from' => $site['from'],
-            'to' => [$site['to']],
-            'subject' => "New form submission (#$taskId)",
-            'text' => "View the submission in Kanboard:\n$link",
-        ]);
+        return $site;
     }
 
     /** An address, `Name <address>` or `"Name, with commas" <address>`. */
