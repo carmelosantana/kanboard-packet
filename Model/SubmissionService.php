@@ -66,14 +66,14 @@ final class SubmissionService extends Base
                 return self::result(422, $allowed) + ['fields' => $validation['errors']];
             }
 
-            return $this->persist($store, $form, $validation['values']);
+            return $this->persist($store, $form, $validation['values'], $now);
         } catch (Throwable) {
             $this->logger->error('Packet intake processing failed.');
             return self::result(503, $allowed);
         }
     }
 
-    private function persist(FormStore $store, array $form, array $values): array
+    private function persist(FormStore $store, array $form, array $values, ?int $now): array
     {
         $creation = new IntakeTaskCreation($this->container);
         $taskId = 0;
@@ -96,6 +96,10 @@ final class SubmissionService extends Base
             $creation->notifyAfterCommit($taskId);
             if (isset($this->container['packetNotify'])) {
                 try {
+                    if (!(new RateLimiter($this->db->getConnection()))->reserveNotification($form['public_id'], $now)) {
+                        $this->logger->error('Packet notification cap reached for task '.$taskId);
+                        return $result;
+                    }
                     $this->queueManager->push((new FormNotificationJob($this->container))->withParams($form['public_id'], $taskId));
                 } catch (Throwable) {
                     $this->logger->error('Packet notification queue failed for task '.$taskId);

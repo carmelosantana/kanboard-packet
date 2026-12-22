@@ -2,7 +2,7 @@
 
 ## 1.4.0 — 2026-12-21
 
-- Website forms can send a task link to a configured recipient after a submission commits. Notifications are off by default. A mail failure leaves the accepted task intact.
+- Website forms can send a task link to a configured recipient after a submission commits. Notifications are off by default. A mail failure leaves the accepted task intact. Each form sends at most 30 notifications an hour, and the mail service's reply is limited to 64 KiB.
 
 ## 1.3.0 — 2026-12-20
 

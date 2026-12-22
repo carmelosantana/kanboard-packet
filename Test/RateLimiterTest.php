@@ -51,6 +51,17 @@ final class RateLimiterTest extends Base
         self::assertSame(1260, (int) $this->pdo->query('SELECT MIN(window_start) FROM packet_rate_limits')->fetchColumn());
     }
 
+    public function testNotificationQuotaIsHourlyPerFormAndSeparateFromIntake(): void
+    {
+        $limiter = new RateLimiter($this->pdo);
+        for ($i = 0; $i < RateLimiter::NOTIFY_LIMIT; ++$i) {
+            self::assertTrue($limiter->reserveNotification($this->formId, 3600 + $i * 60));
+        }
+        self::assertFalse($limiter->reserveNotification($this->formId, 7199));
+        self::assertSame(0, $limiter->reserve($this->formId, '192.0.2.1', 7199));
+        self::assertTrue($limiter->reserveNotification($this->formId, 7200));
+    }
+
     public function testAggregateQuotaCoversDifferentSources(): void
     {
         $limiter = new RateLimiter($this->pdo);

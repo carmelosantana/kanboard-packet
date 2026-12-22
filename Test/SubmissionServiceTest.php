@@ -146,6 +146,22 @@ final class SubmissionServiceTest extends Base
         self::assertSame([[$this->formId, (int) $task['id'], false]], $calls);
     }
 
+    public function testNotificationsStopAtTheHourlyCapWhileTasksStillCommit(): void
+    {
+        $calls = 0;
+        $this->container['packetNotify'] = $this->container->protect(static function () use (&$calls): void {
+            ++$calls;
+        });
+        $limit = \Kanboard\Plugin\Packet\Model\RateLimiter::NOTIFY_LIMIT;
+        for ($i = 0; $i <= $limit; ++$i) {
+            $result = $this->service->handle($this->formId, 'https://website.example', 'application/x-www-form-urlencoded',
+                '192.0.2.1', static fn (): string => 'reply=person%40example.org&message=Hello', 3600 + $i * 60);
+            self::assertSame(202, $result['status']);
+        }
+        self::assertSame($limit + 1, $this->container['db']->table(TaskModel::TABLE)->count());
+        self::assertSame($limit, $calls);
+    }
+
     private function submit(string $body, string $origin = 'https://website.example', string $type = 'application/x-www-form-urlencoded'): array
     {
         return $this->service->handle($this->formId, $origin, $type, '192.0.2.1', static fn (): string => $body, 1200);

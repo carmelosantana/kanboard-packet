@@ -53,6 +53,13 @@ The notification contains a link to the private task. Visitor fields never decid
 the sender, recipient, or message content. Replaying the job uses the same key
 for the same form and task. Duplicate protection depends on the endpoint.
 
+Each form sends at most 30 notifications an hour. Later submissions in that hour still
+create tasks, and the skipped notification is logged by task ID. Packet reads at most
+64 KiB of the mail service's reply and treats a longer reply as a failure.
+
+PHP-FPM passes only listed variables to PHP. Add a quoted line such as
+`env[PACKET_MAIL_CONFIG] = "/run/secrets/packet-mail.json"` to its pool configuration.
+
 Mail errors are logged by task ID and leave the accepted task and response intact.
 There is no automatic delivery retry in Packet. Rejected submissions, honeypot
 responses and Resend capture do not send notifications.

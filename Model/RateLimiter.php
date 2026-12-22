@@ -14,6 +14,9 @@ final class RateLimiter
     private const WINDOW_SECONDS = 60;
     private const SOURCE_LIMIT = 10;
     private const FORM_LIMIT = 60;
+    private const NOTIFY_BUCKET = -2;
+    private const NOTIFY_WINDOW_SECONDS = 3600;
+    public const NOTIFY_LIMIT = 30;
 
     public function __construct(private readonly PDO $pdo) {}
 
@@ -27,6 +30,14 @@ final class RateLimiter
             return 0;
         }
         return $window + self::WINDOW_SECONDS - $now;
+    }
+
+    public function reserveNotification(string $formId, ?int $now = null): bool
+    {
+        $driver = $this->pdo->getAttribute(PDO::ATTR_DRIVER_NAME);
+        $now ??= $this->databaseTime($driver);
+        $window = intdiv($now, self::NOTIFY_WINDOW_SECONDS) * self::NOTIFY_WINDOW_SECONDS;
+        return $this->increment($driver, $formId, self::NOTIFY_BUCKET, $window, self::NOTIFY_LIMIT);
     }
 
     private function increment(string $driver, string $formId, int $bucket, int $window, int $limit): bool
