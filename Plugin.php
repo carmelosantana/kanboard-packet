@@ -17,9 +17,9 @@ final class Plugin extends Base
     {
         $mailConfig = getenv('PACKET_MAIL_CONFIG');
         if (is_string($mailConfig) && $mailConfig !== '') {
-            $this->container['packetNotify'] = $this->container->protect(static function (string $formId, int $taskId) use ($mailConfig): void {
+            $this->container['packetNotify'] = $this->container->protect(static function (string $formId, int $taskId, int $createdAt) use ($mailConfig): void {
                 $config = json_decode(file_get_contents($mailConfig), true, flags: JSON_THROW_ON_ERROR);
-                (new FormNotification())->send($config, $formId, $taskId);
+                (new FormNotification())->send($config, $formId, $taskId, $createdAt);
             });
         }
         $router = $this->router;

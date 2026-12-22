@@ -15,7 +15,7 @@ final class FormNotification
 
     public function __construct(private readonly ?Closure $transport = null) {}
 
-    public function send(array $config, string $formId, int $taskId): void
+    public function send(array $config, string $formId, int $taskId, int $createdAt): void
     {
         $site = $config[$formId] ?? null;
         if ($site === null) {
@@ -33,12 +33,12 @@ final class FormNotification
                 throw new RuntimeException('Expected an HTTPS URL.');
             }
         }
-        if (!filter_var($site['to'], FILTER_VALIDATE_EMAIL) || !FormStore::validId($formId) || $taskId < 1) {
+        if (!filter_var($site['to'], FILTER_VALIDATE_EMAIL) || !FormStore::validId($formId) || $taskId < 1 || $createdAt < 1) {
             throw new RuntimeException('Invalid notification destination.');
         }
         $link = rtrim($site['board'], '/').'/?controller=TaskViewController&action=show&task_id='.$taskId;
         $send = $this->transport ?? self::post(...);
-        $send($site['endpoint'], $site['key'], "packet-$formId-$taskId", [
+        $send($site['endpoint'], $site['key'], "packet-$formId-$taskId-$createdAt", [
             'from' => $site['from'],
             'to' => [$site['to']],
             'subject' => "New form submission (#$taskId)",

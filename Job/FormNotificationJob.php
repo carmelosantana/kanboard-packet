@@ -10,16 +10,16 @@ use Throwable;
 
 final class FormNotificationJob extends BaseJob
 {
-    public function withParams(string $formId, int $taskId): self
+    public function withParams(string $formId, int $taskId, int $createdAt): self
     {
-        $this->jobParams = [$formId, $taskId];
+        $this->jobParams = [$formId, $taskId, $createdAt];
         return $this;
     }
 
-    public function execute(string $formId, int $taskId): void
+    public function execute(string $formId, int $taskId, int $createdAt): void
     {
         try {
-            ($this->container['packetNotify'])($formId, $taskId);
+            ($this->container['packetNotify'])($formId, $taskId, $createdAt);
         } catch (NotificationFailed $failure) {
             $this->logger->error('Packet notification failed for task '.$taskId.': '.$failure->reason);
         } catch (Throwable) {

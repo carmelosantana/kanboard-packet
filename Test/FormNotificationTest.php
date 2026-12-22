@@ -39,21 +39,36 @@ final class FormNotificationTest extends Base
             'from' => 'forms@mail.example.com',
             'to' => 'admin@example.com',
         ]];
-        $notify->send($config, str_repeat('b', 32), 7);
-        $notify->send($config, $form, 7);
-        $notify->send($config, $form, 7);
+        $notify->send($config, str_repeat('b', 32), 7, 1700000000);
+        $notify->send($config, $form, 7, 1700000000);
+        $notify->send($config, $form, 7, 1700000000);
         self::assertCount(2, $calls);
         self::assertSame($calls[0], $calls[1]);
         [$url, $key, $id, $message] = $calls[0];
         self::assertSame('https://mail.example.com/emails', $url);
         self::assertSame('site-key', $key);
-        self::assertSame("packet-$form-7", $id);
+        self::assertSame("packet-$form-7-1700000000", $id, 'a reused task id with a new creation time gets a new key');
         self::assertSame(['admin@example.com'], $message['to']);
         self::assertSame('forms@mail.example.com', $message['from']);
         self::assertStringContainsString('https://board.example.com/?controller=TaskViewController&action=show&task_id=7', $message['text']);
+        $notify->send($config, $form, 7, 1700000500);
+        self::assertSame("packet-$form-7-1700000500", $calls[2][2]);
         $config[$form]['endpoint'] = 'http://mail.example.com/emails';
         $this->expectException(RuntimeException::class);
-        $notify->send($config, $form, 7);
+        $notify->send($config, $form, 7, 1700000000);
+    }
+
+    public function testTaskWithoutACreationTimeIsRefused(): void
+    {
+        $form = str_repeat('a', 32);
+        $notify = new FormNotification(static function (): void {
+            self::fail('no send without a creation time');
+        });
+        $this->expectException(RuntimeException::class);
+        $notify->send([$form => [
+            'endpoint' => 'https://mail.example.com/emails', 'key' => 'k', 'board' => 'https://board.example.com',
+            'from' => 'forms@mail.example.com', 'to' => 'admin@example.com',
+        ]], $form, 7, 0);
     }
 
     public function testResponseBodyIsCappedSoAHostileEndpointCannotExhaustMemory(): void
@@ -105,7 +120,7 @@ final class FormNotificationTest extends Base
         $this->container['packetNotify'] = $this->container->protect(static function (): void {
             throw new NotificationFailed(NotificationFailed::OVERSIZED);
         });
-        (new FormNotificationJob($this->container))->execute(str_repeat('a', 32), 9);
+        (new FormNotificationJob($this->container))->execute(str_repeat('a', 32), 9, 1700000000);
         self::assertSame(['Packet notification failed for task 9: '.NotificationFailed::OVERSIZED], $lines);
     }
 

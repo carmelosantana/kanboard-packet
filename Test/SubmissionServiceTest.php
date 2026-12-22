@@ -134,8 +134,8 @@ final class SubmissionServiceTest extends Base
     public function testNotificationRunsOnlyForCommittedWebsiteTask(): void
     {
         $calls = [];
-        $this->container['packetNotify'] = $this->container->protect(function (string $form, int $task) use (&$calls): void {
-            $calls[] = [$form, $task, $this->container['db']->getConnection()->inTransaction()];
+        $this->container['packetNotify'] = $this->container->protect(function (string $form, int $task, int $created) use (&$calls): void {
+            $calls[] = [$form, $task, $created, $this->container['db']->getConnection()->inTransaction()];
             throw new RuntimeException('mail service unavailable');
         });
         $body = 'reply=person%40example.org&message=Hello';
@@ -143,7 +143,8 @@ final class SubmissionServiceTest extends Base
         self::assertSame(202, $this->submit($body.'&_intake_trap=spam')['status']);
         self::assertSame(202, $this->submit($body)['status']);
         $task = $this->container['db']->table(TaskModel::TABLE)->findOne();
-        self::assertSame([[$this->formId, (int) $task['id'], false]], $calls);
+        self::assertGreaterThan(0, (int) $task['date_creation']);
+        self::assertSame([[$this->formId, (int) $task['id'], (int) $task['date_creation'], false]], $calls);
     }
 
     public function testNotificationsStopAtTheHourlyCapWhileTasksStillCommit(): void
