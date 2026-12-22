@@ -10,6 +10,7 @@ use Kanboard\Plugin\Packet\Http\IntakeRouter;
 use Kanboard\Plugin\Packet\Model\IntakeProcedure;
 use Kanboard\Plugin\Packet\Model\FormActions;
 use Kanboard\Plugin\Packet\Model\FormNotification;
+use Kanboard\Plugin\Packet\Model\MailConfig;
 
 final class Plugin extends Base
 {
@@ -17,9 +18,11 @@ final class Plugin extends Base
     {
         $mailConfig = getenv('PACKET_MAIL_CONFIG');
         if (is_string($mailConfig) && $mailConfig !== '') {
-            $this->container['packetNotify'] = $this->container->protect(static function (string $formId, int $taskId, int $createdAt) use ($mailConfig): void {
-                $config = json_decode(file_get_contents($mailConfig), true, flags: JSON_THROW_ON_ERROR);
-                (new FormNotification())->send($config, $formId, $taskId, $createdAt);
+            // Shared: the file is read once per PHP process, so a broken file logs one line, not one per job.
+            $this->container['packetMailConfig'] = static fn ($c): array => MailConfig::load($mailConfig, $c['logger']);
+            $container = $this->container;
+            $this->container['packetNotify'] = $this->container->protect(static function (string $formId, int $taskId, int $createdAt) use ($container): void {
+                (new FormNotification())->send($container['packetMailConfig'], $formId, $taskId, $createdAt);
             });
         }
         $router = $this->router;
