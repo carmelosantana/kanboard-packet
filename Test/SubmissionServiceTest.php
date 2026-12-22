@@ -133,6 +133,7 @@ final class SubmissionServiceTest extends Base
 
     public function testNotificationRunsOnlyForCommittedWebsiteTask(): void
     {
+        $this->configureMail();
         $calls = [];
         $this->container['packetNotify'] = $this->container->protect(function (string $form, int $task, int $created) use (&$calls): void {
             $calls[] = [$form, $task, $created, $this->container['db']->getConnection()->inTransaction()];
@@ -149,6 +150,7 @@ final class SubmissionServiceTest extends Base
 
     public function testNotificationsStopAtTheHourlyCapWhileTasksStillCommit(): void
     {
+        $this->configureMail();
         $calls = 0;
         $this->container['packetNotify'] = $this->container->protect(static function () use (&$calls): void {
             ++$calls;
@@ -161,6 +163,30 @@ final class SubmissionServiceTest extends Base
         }
         self::assertSame($limit + 1, $this->container['db']->table(TaskModel::TABLE)->count());
         self::assertSame($limit, $calls);
+    }
+
+    public function testFormsMissingFromTheMailConfigUseNoQuotaAndQueueNoJob(): void
+    {
+        $this->container['packetMailConfig'] = [str_repeat('f', 32) => ['to' => 'other@example.org']];
+        $calls = 0;
+        $this->container['packetNotify'] = $this->container->protect(static function () use (&$calls): void {
+            ++$calls;
+        });
+        $jobs = [];
+        unset($this->container['queueManager']);
+        $this->container['queueManager'] = new class($this->container, $jobs) extends \Kanboard\Core\Queue\QueueManager {
+            public function __construct($container, private array &$jobs) { parent::__construct($container); }
+            public function push(\Kanboard\Job\BaseJob $job) { $this->jobs[] = $job::class; return parent::push($job); }
+        };
+        self::assertSame(202, $this->submit('reply=person%40example.org&message=Hello')['status']);
+        self::assertSame(0, $calls);
+        self::assertNotContains(\Kanboard\Plugin\Packet\Job\FormNotificationJob::class, $jobs);
+        self::assertSame(0, $this->container['db']->table('packet_rate_limits')->lt('bucket', -1)->count());
+    }
+
+    private function configureMail(): void
+    {
+        $this->container['packetMailConfig'] = [$this->formId => ['to' => 'owner@example.org']];
     }
 
     private function submit(string $body, string $origin = 'https://website.example', string $type = 'application/x-www-form-urlencoded'): array

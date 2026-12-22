@@ -95,7 +95,7 @@ final class SubmissionService extends Base
         });
         if ($taskId > 0) {
             $creation->notifyAfterCommit($taskId);
-            if (isset($this->container['packetNotify'])) {
+            if ($this->notifies($form['public_id'])) {
                 try {
                     if (!(new RateLimiter($this->db->getConnection()))->reserveNotification($form['public_id'], $now)) {
                         $this->logger->error('Packet notification cap reached for task '.$taskId);
@@ -109,6 +109,17 @@ final class SubmissionService extends Base
             }
         }
         return $result;
+    }
+
+    /** Only forms listed in PACKET_MAIL_CONFIG use a notification slot or queue a job. */
+    private function notifies(string $formId): bool
+    {
+        try {
+            return isset($this->container['packetNotify'], $this->container['packetMailConfig'])
+                && is_array($this->container['packetMailConfig'][$formId] ?? null);
+        } catch (Throwable) {
+            return false;
+        }
     }
 
     public static function result(int $status, ?string $origin = null): array
