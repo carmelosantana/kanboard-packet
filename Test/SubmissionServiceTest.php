@@ -136,8 +136,8 @@ final class SubmissionServiceTest extends Base
     {
         $this->configureMail();
         $calls = [];
-        $this->container['packetNotify'] = $this->container->protect(function (string $form, int $task, int $created) use (&$calls): void {
-            $calls[] = [$form, $task, $created, $this->container['db']->getConnection()->inTransaction()];
+        $this->container['packetNotify'] = $this->container->protect(function (string $form, int $task, string $event) use (&$calls): void {
+            $calls[] = [$form, $task, $event, $this->container['db']->getConnection()->inTransaction()];
             throw new RuntimeException('mail service unavailable');
         });
         $body = 'reply=person%40example.org&message=Hello';
@@ -145,8 +145,27 @@ final class SubmissionServiceTest extends Base
         self::assertSame(202, $this->submit($body.'&_intake_trap=spam')['status']);
         self::assertSame(202, $this->submit($body)['status']);
         $task = $this->container['db']->table(TaskModel::TABLE)->findOne();
-        self::assertGreaterThan(0, (int) $task['date_creation']);
-        self::assertSame([[$this->formId, (int) $task['id'], (int) $task['date_creation'], false]], $calls);
+        self::assertCount(1, $calls);
+        self::assertSame([$this->formId, (int) $task['id'], false], [$calls[0][0], $calls[0][1], $calls[0][3]]);
+        self::assertMatchesRegularExpression('/\A[0-9a-f]{32}\z/', $calls[0][2]);
+    }
+
+    public function testAReusedTaskIdInTheSameSecondStillGetsANewEventId(): void
+    {
+        $this->configureMail();
+        $calls = [];
+        $this->container['packetNotify'] = $this->container->protect(static function (string $form, int $task, string $event) use (&$calls): void {
+            $calls[] = [$task, $event];
+        });
+        $body = 'reply=person%40example.org&message=Hello';
+        self::assertSame(202, $this->submit($body)['status']);
+        $this->container['taskModel']->remove($calls[0][0]);
+        self::assertSame(202, $this->submit($body)['status']);
+        self::assertCount(2, $calls);
+        if (DB_DRIVER === 'sqlite') {
+            self::assertSame($calls[0][0], $calls[1][0], 'SQLite reuses the highest deleted id');
+        }
+        self::assertNotSame($calls[0][1], $calls[1][1], 'the key differs even when SQLite hands out the deleted task id again');
     }
 
     public function testNotificationsStopAtTheHourlyCapWhileTasksStillCommit(): void

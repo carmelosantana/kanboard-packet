@@ -15,18 +15,18 @@ final class FormNotification
 
     public function __construct(private readonly ?Closure $transport = null) {}
 
-    public function send(array $config, string $formId, int $taskId, int $createdAt): void
+    public function send(array $config, string $formId, int $taskId, string $eventId): void
     {
         $site = self::site($config, $formId);
         if ($site === null) {
             return;
         }
-        if ($taskId < 1 || $createdAt < 1) {
+        if ($taskId < 1 || preg_match('/\A[0-9a-f]{32}\z/', $eventId) !== 1) {
             throw new RuntimeException('Invalid notification destination.');
         }
         $link = rtrim($site['board'], '/').'/?controller=TaskViewController&action=show&task_id='.$taskId;
         $send = $this->transport ?? self::post(...);
-        $send($site['endpoint'], $site['key'], "packet-$formId-$taskId-$createdAt", [
+        $send($site['endpoint'], $site['key'], "packet-$formId-$taskId-$eventId", [
             'from' => $site['from'],
             'to' => [$site['to']],
             'subject' => "New form submission (#$taskId)",

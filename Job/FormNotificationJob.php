@@ -10,16 +10,17 @@ use Throwable;
 
 final class FormNotificationJob extends BaseJob
 {
-    public function withParams(string $formId, int $taskId, int $createdAt): self
+    /** Gives the job its own event ID; the queue stores it with the job, so replays keep it. */
+    public function withParams(string $formId, int $taskId): self
     {
-        $this->jobParams = [$formId, $taskId, $createdAt];
+        $this->jobParams = [$formId, $taskId, bin2hex(random_bytes(16))];
         return $this;
     }
 
-    public function execute(string $formId, int $taskId, int $createdAt): void
+    public function execute(string $formId, int $taskId, string $eventId): void
     {
         try {
-            ($this->container['packetNotify'])($formId, $taskId, $createdAt);
+            ($this->container['packetNotify'])($formId, $taskId, $eventId);
         } catch (NotificationFailed $failure) {
             $this->logger->error('Packet notification failed for task '.$taskId.': '.$failure->reason);
         } catch (Throwable) {

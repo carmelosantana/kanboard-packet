@@ -39,23 +39,24 @@ final class FormNotificationTest extends Base
             'from' => 'forms@mail.example.com',
             'to' => 'admin@example.com',
         ]];
-        $notify->send($config, str_repeat('b', 32), 7, 1700000000);
-        $notify->send($config, $form, 7, 1700000000);
-        $notify->send($config, $form, 7, 1700000000);
+        $event = '0123456789abcdef0123456789abcdef';
+        $notify->send($config, str_repeat('b', 32), 7, $event);
+        $notify->send($config, $form, 7, $event);
+        $notify->send($config, $form, 7, $event);
         self::assertCount(2, $calls);
         self::assertSame($calls[0], $calls[1]);
         [$url, $key, $id, $message] = $calls[0];
         self::assertSame('https://mail.example.com/emails', $url);
         self::assertSame('site-key', $key);
-        self::assertSame("packet-$form-7-1700000000", $id, 'a reused task id with a new creation time gets a new key');
+        self::assertSame("packet-$form-7-$event", $id);
         self::assertSame(['admin@example.com'], $message['to']);
         self::assertSame('forms@mail.example.com', $message['from']);
         self::assertStringContainsString('https://board.example.com/?controller=TaskViewController&action=show&task_id=7', $message['text']);
-        $notify->send($config, $form, 7, 1700000500);
-        self::assertSame("packet-$form-7-1700000500", $calls[2][2]);
+        $notify->send($config, $form, 7, str_repeat('e', 32));
+        self::assertSame("packet-$form-7-".str_repeat('e', 32), $calls[2][2], 'a reused task id with a new event gets a new key');
         $config[$form]['endpoint'] = 'http://mail.example.com/emails';
         $this->expectException(RuntimeException::class);
-        $notify->send($config, $form, 7, 1700000000);
+        $notify->send($config, $form, 7, $event);
     }
 
     public function testFromMustBeAnAddressOrANamedAddress(): void
@@ -69,14 +70,14 @@ final class FormNotificationTest extends Base
             'to' => 'admin@example.com'];
         $good = ['forms@mail.example.com', 'Website forms <forms@mail.example.com>', '"Forms, Inc." <forms@mail.example.com>'];
         foreach ($good as $from) {
-            $notify->send([$form => $site + ['from' => $from]], $form, 7, 1700000000);
+            $notify->send([$form => $site + ['from' => $from]], $form, 7, str_repeat('e', 32));
         }
         self::assertSame($good, $sent);
         $bad = ['not an address', 'a@example.com, b@example.com', 'Forms <not-an-address>', '<forms@mail.example.com> extra',
             'Forms, Inc. <forms@mail.example.com>', 'Forms <a@example.com> <b@example.com>', '"Forms" Inc" <forms@mail.example.com>'];
         foreach ($bad as $from) {
             try {
-                $notify->send([$form => $site + ['from' => $from]], $form, 7, 1700000000);
+                $notify->send([$form => $site + ['from' => $from]], $form, 7, str_repeat('e', 32));
                 self::fail("accepted from: $from");
             } catch (RuntimeException $error) {
                 self::assertSame('Invalid notification sender.', $error->getMessage());
@@ -122,17 +123,43 @@ final class FormNotificationTest extends Base
         self::assertSame(['Packet limit notice failed for form '.str_repeat('a', 32).': '.NotificationFailed::TIMEOUT], $lines);
     }
 
-    public function testTaskWithoutACreationTimeIsRefused(): void
+    public function testMalformedEventIdIsRefused(): void
     {
         $form = str_repeat('a', 32);
         $notify = new FormNotification(static function (): void {
-            self::fail('no send without a creation time');
+            self::fail('no send without a valid event id');
         });
-        $this->expectException(RuntimeException::class);
-        $notify->send([$form => [
+        $config = [$form => [
             'endpoint' => 'https://mail.example.com/emails', 'key' => 'k', 'board' => 'https://board.example.com',
             'from' => 'forms@mail.example.com', 'to' => 'admin@example.com',
-        ]], $form, 7, 0);
+        ]];
+        foreach (['', '1700000000', str_repeat('E', 32), str_repeat('e', 31), str_repeat('e', 32)."\n"] as $event) {
+            try {
+                $notify->send($config, $form, 7, $event);
+                self::fail('accepted event id: '.json_encode($event));
+            } catch (RuntimeException $error) {
+                self::assertSame('Invalid notification destination.', $error->getMessage());
+            }
+        }
+    }
+
+    public function testEachQueuedJobGetsItsOwnEventIdAndReplaysKeepIt(): void
+    {
+        $form = str_repeat('a', 32);
+        $first = (new FormNotificationJob($this->container))->withParams($form, 7)->getJobParams();
+        $second = (new FormNotificationJob($this->container))->withParams($form, 7)->getJobParams();
+        self::assertSame([$form, 7], array_slice($first, 0, 2));
+        self::assertMatchesRegularExpression('/\A[0-9a-f]{32}\z/', $first[2]);
+        self::assertNotSame($first[2], $second[2], 'the same form and task queued twice gets two keys');
+
+        $seen = [];
+        $this->container['packetNotify'] = $this->container->protect(static function (string $formId, int $taskId, string $event) use (&$seen): void {
+            $seen[] = $event;
+        });
+        $replayed = unserialize(serialize($first));
+        (new FormNotificationJob($this->container))->execute(...$replayed);
+        (new FormNotificationJob($this->container))->execute(...$replayed);
+        self::assertSame([$first[2], $first[2]], $seen, 'a replay sends the same event id');
     }
 
     public function testResponseBodyIsCappedSoAHostileEndpointCannotExhaustMemory(): void
@@ -184,7 +211,7 @@ final class FormNotificationTest extends Base
         $this->container['packetNotify'] = $this->container->protect(static function (): void {
             throw new NotificationFailed(NotificationFailed::OVERSIZED);
         });
-        (new FormNotificationJob($this->container))->execute(str_repeat('a', 32), 9, 1700000000);
+        (new FormNotificationJob($this->container))->execute(str_repeat('a', 32), 9, str_repeat('e', 32));
         self::assertSame(['Packet notification failed for task 9: '.NotificationFailed::OVERSIZED], $lines);
     }
 

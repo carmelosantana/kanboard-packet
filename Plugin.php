@@ -21,8 +21,8 @@ final class Plugin extends Base
             // Shared: the file is read once per PHP process, so a broken file logs one line, not one per job.
             $this->container['packetMailConfig'] = static fn ($c): array => MailConfig::load($mailConfig, $c['logger']);
             $container = $this->container;
-            $this->container['packetNotify'] = $this->container->protect(static function (string $formId, int $taskId, int $createdAt) use ($container): void {
-                (new FormNotification())->send($container['packetMailConfig'], $formId, $taskId, $createdAt);
+            $this->container['packetNotify'] = $this->container->protect(static function (string $formId, int $taskId, string $eventId) use ($container): void {
+                (new FormNotification())->send($container['packetMailConfig'], $formId, $taskId, $eventId);
             });
             $this->container['packetLimitNotice'] = $this->container->protect(static function (string $formId, int $window) use ($container): void {
                 (new FormNotification())->sendLimitNotice($container['packetMailConfig'], $formId, $window);

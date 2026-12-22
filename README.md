@@ -51,12 +51,14 @@ logs one line saying why.
 
 Only forms listed in the file use notification quota or queue a job. After such a
 form's task commits, Packet submits a Kanboard job containing the form ID, task ID
-and the task's creation time. Run a Kanboard queue worker to move mail off the
+and a random event ID. Run a Kanboard queue worker to move mail off the
 request. Without a queue driver Kanboard runs the job synchronously, which can add
 up to 5 seconds to the request. The PHP cURL extension is required for delivery.
 The notification contains a link to the private task. Visitor fields never decide
-the sender, recipient, or message content. Replaying the job uses the same key
-for the same task. Duplicate protection depends on the endpoint.
+the sender, recipient, or message content. The Idempotency-Key is built from the
+form ID, task ID and event ID, so replaying the job sends the same key, and a new
+submission gets a new key even if it reuses a deleted task's ID. Duplicate
+protection depends on the endpoint.
 
 Each form sends at most 30 notifications an hour, and all forms together at most 60.
 A notification needs room under both caps. The caps count attempts, not delivered
