@@ -10,6 +10,8 @@ use RuntimeException;
 final class FormNotification
 {
     public const RESPONSE_BYTES = 65536;
+    public const TIMEOUT_SECONDS = 5;
+    private const TLS_ERRORS = [35, 51, 53, 54, 58, 59, 60, 64, 66, 77, 80, 82, 83, 90, 91];
 
     public function __construct(private readonly ?Closure $transport = null) {}
 
@@ -58,7 +60,8 @@ final class FormNotification
         };
     }
 
-    private static function post(string $url, string $key, string $id, array $message): void
+    /** Posts one message; $options exist for tests (a private CA, a fixed resolve). */
+    public static function post(string $url, string $key, string $id, array $message, array $options = []): void
     {
         $result = '';
         $ch = curl_init($url);
@@ -66,7 +69,7 @@ final class FormNotification
             CURLOPT_PROTOCOLS => CURLPROTO_HTTPS,
             CURLOPT_FOLLOWLOCATION => false,
             CURLOPT_CONNECTTIMEOUT => 3,
-            CURLOPT_TIMEOUT => 13,
+            CURLOPT_TIMEOUT => self::TIMEOUT_SECONDS,
             CURLOPT_HTTPHEADER => [
                 'Authorization: Bearer '.$key,
                 'Content-Type: application/json',
@@ -74,10 +77,23 @@ final class FormNotification
             ],
             CURLOPT_POSTFIELDS => json_encode($message, JSON_THROW_ON_ERROR),
             CURLOPT_WRITEFUNCTION => self::collector($result, self::RESPONSE_BYTES),
-        ]);
-        if (curl_exec($ch) !== true || intdiv(curl_getinfo($ch, CURLINFO_RESPONSE_CODE), 100) !== 2
-            || empty(json_decode($result, true, flags: JSON_THROW_ON_ERROR)['id'])) {
-            throw new RuntimeException('Notification rejected.');
+        ] + $options);
+        if (curl_exec($ch) !== true) {
+            $errno = curl_errno($ch);
+            throw new NotificationFailed(match (true) {
+                $errno === CURLE_WRITE_ERROR => NotificationFailed::OVERSIZED,
+                $errno === CURLE_OPERATION_TIMEDOUT => NotificationFailed::TIMEOUT,
+                in_array($errno, self::TLS_ERRORS, true) => NotificationFailed::TLS,
+                default => NotificationFailed::CONNECTION,
+            });
+        }
+        $status = (int) curl_getinfo($ch, CURLINFO_RESPONSE_CODE);
+        if (intdiv($status, 100) !== 2) {
+            throw new NotificationFailed('HTTP '.$status);
+        }
+        $reply = json_decode($result, true);
+        if (!is_array($reply) || !is_string($reply['id'] ?? null) || $reply['id'] === '') {
+            throw new NotificationFailed(NotificationFailed::INVALID_REPLY);
         }
     }
 }
