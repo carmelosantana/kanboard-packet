@@ -58,6 +58,33 @@ final class FormNotificationTest extends Base
         $notify->send($config, $form, 7, 1700000000);
     }
 
+    public function testFromMustBeAnAddressOrANamedAddress(): void
+    {
+        $form = str_repeat('a', 32);
+        $sent = [];
+        $notify = new FormNotification(static function (string $url, string $key, string $id, array $message) use (&$sent): void {
+            $sent[] = $message['from'];
+        });
+        $site = ['endpoint' => 'https://mail.example.com/emails', 'key' => 'k', 'board' => 'https://board.example.com',
+            'to' => 'admin@example.com'];
+        $good = ['forms@mail.example.com', 'Website forms <forms@mail.example.com>', '"Forms, Inc." <forms@mail.example.com>'];
+        foreach ($good as $from) {
+            $notify->send([$form => $site + ['from' => $from]], $form, 7, 1700000000);
+        }
+        self::assertSame($good, $sent);
+        $bad = ['not an address', 'a@example.com, b@example.com', 'Forms <not-an-address>', '<forms@mail.example.com> extra',
+            'Forms, Inc. <forms@mail.example.com>', 'Forms <a@example.com> <b@example.com>', '"Forms" Inc" <forms@mail.example.com>'];
+        foreach ($bad as $from) {
+            try {
+                $notify->send([$form => $site + ['from' => $from]], $form, 7, 1700000000);
+                self::fail("accepted from: $from");
+            } catch (RuntimeException $error) {
+                self::assertSame('Invalid notification sender.', $error->getMessage());
+            }
+        }
+        self::assertCount(3, $sent);
+    }
+
     public function testTaskWithoutACreationTimeIsRefused(): void
     {
         $form = str_repeat('a', 32);

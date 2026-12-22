@@ -36,6 +36,9 @@ final class FormNotification
         if (!filter_var($site['to'], FILTER_VALIDATE_EMAIL) || !FormStore::validId($formId) || $taskId < 1 || $createdAt < 1) {
             throw new RuntimeException('Invalid notification destination.');
         }
+        if (!self::validSender($site['from'])) {
+            throw new RuntimeException('Invalid notification sender.');
+        }
         $link = rtrim($site['board'], '/').'/?controller=TaskViewController&action=show&task_id='.$taskId;
         $send = $this->transport ?? self::post(...);
         $send($site['endpoint'], $site['key'], "packet-$formId-$taskId-$createdAt", [
@@ -44,6 +47,16 @@ final class FormNotification
             'subject' => "New form submission (#$taskId)",
             'text' => "View the submission in Kanboard:\n$link",
         ]);
+    }
+
+    /** An address, `Name <address>` or `"Name, with commas" <address>`. */
+    public static function validSender(string $from): bool
+    {
+        if (filter_var($from, FILTER_VALIDATE_EMAIL) !== false) {
+            return true;
+        }
+        return preg_match('/\A(?:"[^"\\\\]*"|[^"<>,;@\\\\]*?)\s*<([^<>\s]+)>\z/', $from, $match) === 1
+            && filter_var($match[1], FILTER_VALIDATE_EMAIL) !== false;
     }
 
     /** A cURL write callback that keeps at most $max bytes and aborts the transfer past it. */
