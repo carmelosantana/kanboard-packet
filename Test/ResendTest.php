@@ -29,7 +29,7 @@ final class ResendTest extends Base
         $input = ['project_id' => $this->project, 'name' => 'Leads'];
         $website = $this->forms->create($input + ['origin' => 'https://example.org', 'fields' => 'name|Name|text|required'], true);
         $before = $this->forms->find($website);
-        self::assertSame(2, \Kanboard\Plugin\Packet\Schema\VERSION);
+        self::assertSame(3, \Kanboard\Plugin\Packet\Schema\VERSION);
         \Kanboard\Plugin\Packet\Schema\version_2($this->container['db']->getConnection());
         self::assertSame($before, $this->forms->find($website));
 

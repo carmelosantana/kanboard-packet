@@ -1,7 +1,7 @@
 {
     "name": "Packet",
     "description": "Accept website forms and Resend email submissions as Kanboard tasks.",
-    "version": "1.3.0",
+    "version": "1.4.0",
     "author": "Carmelo Santana",
     "license": "MIT",
     "homepage": "https://github.com/carmelosantana/kanboard-packet",

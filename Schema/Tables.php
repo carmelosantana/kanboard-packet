@@ -46,3 +46,16 @@ function addResend(PDO $pdo): void
     )'.$engine);
     $pdo->exec('CREATE INDEX packet_receipt_expiry ON packet_resend_receipts (form_id, expires_at)');
 }
+
+/** Notification quotas that span forms, such as the hourly total under form_id '*', so no foreign key. */
+function addNotifyLimits(PDO $pdo): void
+{
+    $engine = $pdo->getAttribute(PDO::ATTR_DRIVER_NAME) === 'mysql' ? ' ENGINE=InnoDB DEFAULT CHARSET=utf8mb4' : '';
+    $pdo->exec('CREATE TABLE IF NOT EXISTS packet_notify_limits (
+        form_id VARCHAR(32) NOT NULL,
+        bucket INTEGER NOT NULL,
+        window_start BIGINT NOT NULL,
+        hits SMALLINT NOT NULL,
+        PRIMARY KEY (form_id, bucket)
+    )'.$engine);
+}

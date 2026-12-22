@@ -9,11 +9,25 @@ use Kanboard\Core\Security\Role;
 use Kanboard\Plugin\Packet\Http\IntakeRouter;
 use Kanboard\Plugin\Packet\Model\IntakeProcedure;
 use Kanboard\Plugin\Packet\Model\FormActions;
+use Kanboard\Plugin\Packet\Model\FormNotification;
+use Kanboard\Plugin\Packet\Model\MailConfig;
 
 final class Plugin extends Base
 {
     public function initialize(): void
     {
+        $mailConfig = getenv('PACKET_MAIL_CONFIG');
+        if (is_string($mailConfig) && $mailConfig !== '') {
+            // Shared: the file is read once per PHP process, so a broken file logs one line, not one per job.
+            $this->container['packetMailConfig'] = static fn ($c): array => MailConfig::load($mailConfig, $c['logger']);
+            $container = $this->container;
+            $this->container['packetNotify'] = $this->container->protect(static function (string $formId, int $taskId, string $eventId) use ($container): void {
+                (new FormNotification())->send($container['packetMailConfig'], $formId, $taskId, $eventId);
+            });
+            $this->container['packetLimitNotice'] = $this->container->protect(static function (string $formId, int $window) use ($container): void {
+                (new FormNotification())->sendLimitNotice($container['packetMailConfig'], $formId, $window);
+            });
+        }
         $router = $this->router;
         // Preserve dispatch behavior from any router already installed by another plugin.
         unset($this->container['router']);
@@ -65,7 +79,7 @@ final class Plugin extends Base
     }
 
     public function getPluginName(): string { return 'Packet'; }
-    public function getPluginVersion(): string { return '1.3.0'; }
+    public function getPluginVersion(): string { return '1.4.0'; }
     public function getPluginAuthor(): string { return 'Carmelo Santana'; }
     public function getPluginDescription(): string { return 'Accept website forms and Resend email submissions as Kanboard tasks.'; }
     public function getPluginHomepage(): string { return 'https://github.com/carmelosantana/kanboard-packet'; }

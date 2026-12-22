@@ -20,6 +20,7 @@ final class RateLimiterTest extends Base
         $this->pdo = $this->container['db']->getConnection();
         require_once __DIR__.'/../Schema/'.ucfirst(DB_DRIVER).'.php';
         \Kanboard\Plugin\Packet\Schema\version_1($this->pdo);
+        \Kanboard\Plugin\Packet\Schema\version_3($this->pdo);
         $project = (int) $this->container['projectModel']->create(['name' => 'Quota project']);
         $this->formId = (new FormStore($this->container))->create([
             'name' => 'Contact',
@@ -49,6 +50,51 @@ final class RateLimiterTest extends Base
         self::assertSame(0, $a->reserve($this->formId, '192.0.2.1', 1260));
         self::assertGreaterThan(0, $b->reserve($this->formId, '192.0.2.1', 1259));
         self::assertSame(1260, (int) $this->pdo->query('SELECT MIN(window_start) FROM packet_rate_limits')->fetchColumn());
+    }
+
+    public function testNotificationQuotaIsHourlyPerFormAndSeparateFromIntake(): void
+    {
+        $limiter = new RateLimiter($this->pdo);
+        for ($i = 0; $i < RateLimiter::NOTIFY_LIMIT; ++$i) {
+            self::assertTrue($limiter->reserveNotification($this->formId, 3600 + $i * 60));
+        }
+        self::assertFalse($limiter->reserveNotification($this->formId, 7199));
+        self::assertSame(0, $limiter->reserve($this->formId, '192.0.2.1', 7199));
+        self::assertTrue($limiter->reserveNotification($this->formId, 7200));
+    }
+
+    public function testNotificationsAreAlsoCappedAcrossAllForms(): void
+    {
+        $limiter = new RateLimiter($this->pdo);
+        [$second, $third] = [$this->anotherForm(), $this->anotherForm()];
+        self::assertSame(60, RateLimiter::NOTIFY_GLOBAL_LIMIT);
+        for ($i = 0; $i < RateLimiter::NOTIFY_LIMIT; ++$i) {
+            self::assertTrue($limiter->reserveNotification($this->formId, 3600 + $i));
+            self::assertTrue($limiter->reserveNotification($second, 3600 + $i));
+        }
+        self::assertFalse($limiter->reserveNotification($third, 7199), 'the global bucket is full though this form has room');
+        self::assertTrue($limiter->reserveNotification($third, 7200));
+        $global = $this->pdo->query("SELECT hits FROM packet_notify_limits WHERE form_id = '*'")->fetchColumn();
+        self::assertSame(1, (int) $global);
+    }
+
+    public function testLimitNoticesHaveASmallAllowanceAcrossAllForms(): void
+    {
+        $limiter = new RateLimiter($this->pdo);
+        self::assertSame(5, RateLimiter::NOTICE_GLOBAL_LIMIT);
+        $forms = [$this->formId];
+        for ($i = 0; $i < RateLimiter::NOTICE_GLOBAL_LIMIT; ++$i) {
+            $forms[] = $this->anotherForm();
+        }
+        $granted = [];
+        foreach ($forms as $form) {
+            self::assertSame(3600, $limiter->limitNotice($form, 3700), 'each form is refused for the first time');
+            $granted[] = $limiter->reserveLimitNotice(3700);
+        }
+        self::assertSame([true, true, true, true, true, false], $granted);
+        self::assertTrue($limiter->reserveLimitNotice(7200), 'the allowance resets next hour');
+        $rows = $this->pdo->query("SELECT bucket, hits FROM packet_notify_limits WHERE form_id = '*'")->fetchAll(PDO::FETCH_KEY_PAIR);
+        self::assertSame([-3 => 1], array_map('intval', $rows), 'notices use their own key, not the notification total');
     }
 
     public function testAggregateQuotaCoversDifferentSources(): void
@@ -109,6 +155,19 @@ final class RateLimiterTest extends Base
                 unlink($temporary);
             }
         }
+    }
+
+    private function anotherForm(): string
+    {
+        $project = (int) $this->container['projectModel']->create(['name' => 'Quota project '.uniqid()]);
+        return (new FormStore($this->container))->create([
+            'name' => 'Contact',
+            'origin' => 'https://site.example',
+            'fields' => 'message|Message|textarea|required',
+            'project_id' => $project,
+            'swimlane_id' => $this->container['swimlaneModel']->getFirstActiveSwimlaneId($project),
+            'column_id' => $this->container['columnModel']->getFirstColumnId($project),
+        ], false);
     }
 
     private function runQuotaWorkers(array $config, bool $singleSource): int
