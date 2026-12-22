@@ -40,4 +40,15 @@ final class FormNotificationTest extends TestCase
         $this->expectException(RuntimeException::class);
         $notify->send($config, $form, 7);
     }
+
+    public function testResponseBodyIsCappedSoAHostileEndpointCannotExhaustMemory(): void
+    {
+        $buffer = '';
+        $write = FormNotification::collector($buffer, 8);
+        self::assertSame(5, $write(null, 'abcde'));
+        self::assertSame(0, $write(null, 'fghij'));
+        self::assertSame('abcde', $buffer);
+        self::assertSame(0, $write(null, 'x'), 'stays aborted after the cap is crossed');
+        self::assertLessThanOrEqual(65536, FormNotification::RESPONSE_BYTES);
+    }
 }
