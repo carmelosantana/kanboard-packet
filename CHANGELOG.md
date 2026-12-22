@@ -3,7 +3,7 @@
 ## 1.4.0 — 2026-12-21
 
 - Website forms can send a task link to a configured recipient after a submission commits. Notifications are off by default. A mail failure leaves the accepted task intact.
-- Only forms listed in `PACKET_MAIL_CONFIG` use notification quota or queue a job. Each form sends at most 30 notifications an hour and all forms together at most 60. The first refusal in an hour sends the form's recipient one notice that the limit was reached. Schema 3 adds the `packet_notify_limits` table for the total.
+- Only forms listed in `PACKET_MAIL_CONFIG` use notification quota or queue a job. Each form sends at most 30 notifications an hour and all forms together at most 60. The first refusal in an hour sends the form's recipient one notice that the limit was reached. All forms together send at most 5 such notices an hour; past that Packet logs the form ID and sends nothing. Schema 3 adds the `packet_notify_limits` table for the total.
 - Packet reads at most 64 KiB of the mail service's reply and gives up after 5 seconds. Oversized replies, timeouts, TLS and connection failures, HTTP errors and replies without an id are logged as separate reasons, never with the body or key.
 - The Idempotency-Key includes the task's creation time, so a reused task id gets a new key. `from` must be an address or a named address.
 - A missing, unreadable or malformed mail config turns notifications off with one log line.

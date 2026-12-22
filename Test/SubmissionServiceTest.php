@@ -169,13 +169,54 @@ final class SubmissionServiceTest extends Base
         self::assertSame($limit + 3, $this->container['db']->table(TaskModel::TABLE)->count());
         self::assertSame($limit, $calls);
         self::assertSame([[$this->formId, 3600]], $notices, 'one limit notice per form and window');
-        $hits = $this->container['db']->getConnection()->query("SELECT hits FROM packet_notify_limits WHERE form_id = '*'")->fetchColumn();
-        self::assertSame($limit, (int) $hits, 'the notice does not count against the caps');
+        $hits = $this->container['db']->getConnection()->query("SELECT bucket, hits FROM packet_notify_limits WHERE form_id = '*' ORDER BY bucket")->fetchAll(\PDO::FETCH_KEY_PAIR);
+        self::assertSame([-3 => 1, -2 => $limit], array_map('intval', $hits), 'the notice uses its own allowance, not the caps');
 
         $this->service->handle($this->formId, 'https://website.example', 'application/x-www-form-urlencoded',
             '192.0.2.1', static fn (): string => 'reply=person%40example.org&message=Hello', 7200);
         self::assertSame($limit + 1, $calls, 'the next hour sends again');
         self::assertCount(1, $notices);
+    }
+
+    public function testLimitNoticesStopAtTheAllFormsAllowanceAndAreLogged(): void
+    {
+        $lines = [];
+        unset($this->container['logger']);
+        $this->container['logger'] = new class($lines) extends \Psr\Log\AbstractLogger {
+            public function __construct(private array &$lines) {}
+            public function log($level, $message, array $context = []): void { $this->lines[] = (string) $message; }
+        };
+        $forms = [$this->formId];
+        for ($i = 0; $i < 6; ++$i) {
+            $project = (int) $this->container['projectModel']->create(['name' => 'Board '.$i]);
+            $forms[] = $id = $this->forms->create([
+                'name' => 'Form '.$i,
+                'origin' => 'https://website.example',
+                'fields' => "reply|Reply address|email|required\nmessage|Message|textarea|required",
+                'project_id' => $project,
+            ], true);
+            $this->forms->enable($id);
+        }
+        $this->container['packetMailConfig'] = array_fill_keys($forms, ['to' => 'owner@example.org']);
+        $this->container['packetNotify'] = $this->container->protect(static function (): void {});
+        $notices = [];
+        $this->container['packetLimitNotice'] = $this->container->protect(static function (string $form) use (&$notices): void {
+            $notices[] = $form;
+        });
+        $limiter = new \Kanboard\Plugin\Packet\Model\RateLimiter($this->container['db']->getConnection());
+        for ($i = 0; $i < \Kanboard\Plugin\Packet\Model\RateLimiter::NOTIFY_LIMIT; ++$i) {
+            self::assertTrue($limiter->reserveNotification($forms[0], 3600));
+            self::assertTrue($limiter->reserveNotification($forms[1], 3600));
+        }
+
+        foreach ($forms as $form) {
+            $result = $this->service->handle($form, 'https://website.example', 'application/x-www-form-urlencoded',
+                '192.0.2.1', static fn (): string => 'reply=person%40example.org&message=Hello', 3700);
+            self::assertSame(202, $result['status']);
+        }
+        self::assertSame(array_slice($forms, 0, 5), $notices, 'at most 5 limit notices an hour across all forms');
+        $skipped = array_values(array_filter($lines, static fn (string $line): bool => str_starts_with($line, 'Packet limit notice cap reached')));
+        self::assertSame(['Packet limit notice cap reached for form '.$forms[5], 'Packet limit notice cap reached for form '.$forms[6]], $skipped);
     }
 
     public function testFormsMissingFromTheMailConfigUseNoQuotaAndQueueNoJob(): void

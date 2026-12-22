@@ -78,6 +78,25 @@ final class RateLimiterTest extends Base
         self::assertSame(1, (int) $global);
     }
 
+    public function testLimitNoticesHaveASmallAllowanceAcrossAllForms(): void
+    {
+        $limiter = new RateLimiter($this->pdo);
+        self::assertSame(5, RateLimiter::NOTICE_GLOBAL_LIMIT);
+        $forms = [$this->formId];
+        for ($i = 0; $i < RateLimiter::NOTICE_GLOBAL_LIMIT; ++$i) {
+            $forms[] = $this->anotherForm();
+        }
+        $granted = [];
+        foreach ($forms as $form) {
+            self::assertSame(3600, $limiter->limitNotice($form, 3700), 'each form is refused for the first time');
+            $granted[] = $limiter->reserveLimitNotice(3700);
+        }
+        self::assertSame([true, true, true, true, true, false], $granted);
+        self::assertTrue($limiter->reserveLimitNotice(7200), 'the allowance resets next hour');
+        $rows = $this->pdo->query("SELECT bucket, hits FROM packet_notify_limits WHERE form_id = '*'")->fetchAll(PDO::FETCH_KEY_PAIR);
+        self::assertSame([-3 => 1], array_map('intval', $rows), 'notices use their own key, not the notification total');
+    }
+
     public function testAggregateQuotaCoversDifferentSources(): void
     {
         $limiter = new RateLimiter($this->pdo);

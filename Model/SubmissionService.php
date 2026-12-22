@@ -103,7 +103,11 @@ final class SubmissionService extends Base
                         $this->logger->error('Packet notification cap reached for task '.$taskId);
                         $window = $limiter->limitNotice($form['public_id'], $now);
                         if ($window !== null && isset($this->container['packetLimitNotice'])) {
-                            $this->queueManager->push((new FormLimitNoticeJob($this->container))->withParams($form['public_id'], $window));
+                            if ($limiter->reserveLimitNotice($window)) {
+                                $this->queueManager->push((new FormLimitNoticeJob($this->container))->withParams($form['public_id'], $window));
+                            } else {
+                                $this->logger->error('Packet limit notice cap reached for form '.$form['public_id']);
+                            }
                         }
                         return $result;
                     }

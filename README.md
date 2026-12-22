@@ -65,7 +65,8 @@ so up to twice a cap can go out in the minutes either side of an hour boundary.
 Later submissions in the hour still create tasks, and each skipped notification is
 logged by task ID. The first time a form is refused in an hour, Packet sends that
 form's recipient one "limit reached for this hour" notice, which counts against
-neither cap.
+neither cap. All forms together send at most 5 such notices an hour. Past that,
+Packet logs the form ID and sends no notice.
 
 Packet reads at most 64 KiB of the mail service's reply. A longer reply, a timeout,
 a TLS failure, a refused connection, an HTTP error status and a reply without an id

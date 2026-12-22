@@ -19,6 +19,7 @@ final class RateLimiter
     private const NOTIFY_WINDOW_SECONDS = 3600;
     public const NOTIFY_LIMIT = 30;
     public const NOTIFY_GLOBAL_LIMIT = 60;
+    public const NOTICE_GLOBAL_LIMIT = 5;
     private const ALL_FORMS = '*';
     private const FORM_TABLE = 'packet_rate_limits';
     private const GLOBAL_TABLE = 'packet_notify_limits';
@@ -55,6 +56,14 @@ final class RateLimiter
         $now ??= $this->databaseTime($driver);
         $window = intdiv($now, self::NOTIFY_WINDOW_SECONDS) * self::NOTIFY_WINDOW_SECONDS;
         return $this->increment($driver, $formId, self::NOTICE_BUCKET, $window, 1) ? $window : null;
+    }
+
+    /** Takes one of the few limit notices all forms share in $window's hour; false when they are used up. */
+    public function reserveLimitNotice(int $window): bool
+    {
+        $driver = $this->pdo->getAttribute(PDO::ATTR_DRIVER_NAME);
+        $window = intdiv($window, self::NOTIFY_WINDOW_SECONDS) * self::NOTIFY_WINDOW_SECONDS;
+        return $this->increment($driver, self::ALL_FORMS, self::NOTICE_BUCKET, $window, self::NOTICE_GLOBAL_LIMIT, self::GLOBAL_TABLE);
     }
 
     private function increment(string $driver, string $formId, int $bucket, int $window, int $limit, string $table = self::FORM_TABLE): bool
