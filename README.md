@@ -43,22 +43,50 @@ key is a website form's 32-character public ID. Omit forms that should stay sile
 The endpoint must support HTTPS, bearer authentication, an Idempotency-Key header
 and a Resend-style JSON response containing an id. Use a dedicated outgoing key.
 Keep it out of browser code, inbound capture tokens, tasks, and source control.
-Replace the file atomically when changing a route. The worker reads it at execution
-time, so drain any pending jobs before changing recipients.
+`from` is an address or a named address such as `Website forms <forms@mail.example.org>`.
+Replace the file atomically when changing a route. Each PHP process reads it once,
+so drain any pending jobs and restart workers before changing recipients. If the
+file is missing, unreadable or not a JSON object, notifications are off and Packet
+logs one line saying why.
 
-After a website task commits, Packet submits a Kanboard job containing the form ID
-and task ID. Without a queue driver Kanboard runs the job synchronously, which can
-add up to 13 seconds to the request. The PHP cURL extension is required for delivery.
+Only forms listed in the file use notification quota or queue a job. After such a
+form's task commits, Packet submits a Kanboard job containing the form ID, task ID
+and the task's creation time. Run a Kanboard queue worker to move mail off the
+request. Without a queue driver Kanboard runs the job synchronously, which can add
+up to 5 seconds to the request. The PHP cURL extension is required for delivery.
 The notification contains a link to the private task. Visitor fields never decide
 the sender, recipient, or message content. Replaying the job uses the same key
-for the same form and task. Duplicate protection depends on the endpoint.
+for the same task. Duplicate protection depends on the endpoint.
 
-Each form sends at most 30 notifications an hour. Later submissions in that hour still
-create tasks, and the skipped notification is logged by task ID. Packet reads at most
-64 KiB of the mail service's reply and treats a longer reply as a failure.
+Each form sends at most 30 notifications an hour, and all forms together at most 60.
+A notification needs room under both caps. The caps count attempts, not delivered
+mail, and a slot stays spent if the send fails. The windows are fixed clock hours,
+so up to twice a cap can go out in the minutes either side of an hour boundary.
+Later submissions in the hour still create tasks, and each skipped notification is
+logged by task ID. The first time a form is refused in an hour, Packet sends that
+form's recipient one "limit reached for this hour" notice, which counts against
+neither cap.
 
-PHP-FPM passes only listed variables to PHP. Add a quoted line such as
-`env[PACKET_MAIL_CONFIG] = "/run/secrets/packet-mail.json"` to its pool configuration.
+Packet reads at most 64 KiB of the mail service's reply. A longer reply, a timeout,
+a TLS failure, a refused connection, an HTTP error status and a reply without an id
+are each logged by task ID as a separate reason. The log never holds the reply
+body or the key.
+
+### Pass the file path to PHP-FPM and workers
+
+PHP-FPM passes only listed variables to PHP. Add a quoted line with the literal path
+to the pool configuration:
+
+```ini
+env[PACKET_MAIL_CONFIG] = "/run/secrets/packet-mail.json"
+```
+
+A `$VAR` reference such as `env[PACKET_MAIL_CONFIG] = $PACKET_MAIL_CONFIG` must be
+quoted too, or PHP-FPM may fail to start. Check the pool with `php-fpm -t` (for
+example `php-fpm8.4 -t`) before reloading. The JSON file holds the mail key: make it
+owned by the PHP-FPM pool's user with mode `0600`. CLI queue workers do not read the
+pool configuration. Set `PACKET_MAIL_CONFIG` in each worker's own environment, such
+as its systemd unit, and run the worker as the same user so it can read the file.
 
 Mail errors are logged by task ID and leave the accepted task and response intact.
 There is no automatic delivery retry in Packet. Rejected submissions, honeypot
