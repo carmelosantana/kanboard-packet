@@ -21,6 +21,7 @@ final class SubmissionServiceTest extends Base
         parent::setUp();
         require_once __DIR__.'/../Schema/'.ucfirst(DB_DRIVER).'.php';
         \Kanboard\Plugin\Packet\Schema\version_1($this->container['db']->getConnection());
+        \Kanboard\Plugin\Packet\Schema\version_3($this->container['db']->getConnection());
         $project = (int) $this->container['projectModel']->create(['name' => 'Contact board']);
         $this->forms = new FormStore($this->container);
         $this->formId = $this->forms->create([

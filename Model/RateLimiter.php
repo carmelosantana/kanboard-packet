@@ -17,6 +17,10 @@ final class RateLimiter
     private const NOTIFY_BUCKET = -2;
     private const NOTIFY_WINDOW_SECONDS = 3600;
     public const NOTIFY_LIMIT = 30;
+    public const NOTIFY_GLOBAL_LIMIT = 60;
+    private const ALL_FORMS = '*';
+    private const FORM_TABLE = 'packet_rate_limits';
+    private const GLOBAL_TABLE = 'packet_notify_limits';
 
     public function __construct(private readonly PDO $pdo) {}
 
@@ -37,26 +41,29 @@ final class RateLimiter
         $driver = $this->pdo->getAttribute(PDO::ATTR_DRIVER_NAME);
         $now ??= $this->databaseTime($driver);
         $window = intdiv($now, self::NOTIFY_WINDOW_SECONDS) * self::NOTIFY_WINDOW_SECONDS;
-        return $this->increment($driver, $formId, self::NOTIFY_BUCKET, $window, self::NOTIFY_LIMIT);
+        // Both buckets need room. A slot taken from the form's bucket when the total is full stays
+        // spent: the caps count attempts, not delivered mail.
+        return $this->increment($driver, $formId, self::NOTIFY_BUCKET, $window, self::NOTIFY_LIMIT)
+            && $this->increment($driver, self::ALL_FORMS, self::NOTIFY_BUCKET, $window, self::NOTIFY_GLOBAL_LIMIT, self::GLOBAL_TABLE);
     }
 
-    private function increment(string $driver, string $formId, int $bucket, int $window, int $limit): bool
+    private function increment(string $driver, string $formId, int $bucket, int $window, int $limit, string $table = self::FORM_TABLE): bool
     {
         $conflict = match ($driver) {
-            'mysql' => 'ON DUPLICATE KEY UPDATE bucket = packet_rate_limits.bucket',
+            'mysql' => "ON DUPLICATE KEY UPDATE bucket = $table.bucket",
             'pgsql', 'sqlite' => 'ON CONFLICT (form_id, bucket) DO NOTHING',
             default => throw new RuntimeException('Unsupported quota database.'),
         };
         $insert = $this->pdo->prepare(
-            'INSERT INTO packet_rate_limits (form_id, bucket, window_start, hits) VALUES (?, ?, ?, 0) '.$conflict,
+            "INSERT INTO $table (form_id, bucket, window_start, hits) VALUES (?, ?, ?, 0) ".$conflict,
         );
         $insert->execute([$formId, $bucket, $window]);
 
         $update = $this->pdo->prepare(
-            'UPDATE packet_rate_limits
+            "UPDATE $table
              SET hits = CASE WHEN window_start < ? THEN 1 ELSE hits + 1 END, window_start = ?
              WHERE form_id = ? AND bucket = ?
-             AND (window_start < ? OR (window_start = ? AND hits < ?))',
+             AND (window_start < ? OR (window_start = ? AND hits < ?))",
         );
         $update->execute([$window, $window, $formId, $bucket, $window, $window, $limit]);
         return $update->rowCount() === 1;
