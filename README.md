@@ -81,8 +81,9 @@ to the pool configuration:
 env[PACKET_MAIL_CONFIG] = "/run/secrets/packet-mail.json"
 ```
 
-A `$VAR` reference such as `env[PACKET_MAIL_CONFIG] = $PACKET_MAIL_CONFIG` must be
-quoted too, or PHP-FPM may fail to start. Check the pool with `php-fpm -t` (for
+To pass the value on from PHP-FPM's own environment instead, quote the `$VAR`
+reference too: `env[PACKET_MAIL_CONFIG] = "$PACKET_MAIL_CONFIG"`. Unquoted, it can
+stop PHP-FPM from starting. Check the pool with `php-fpm -t` (for
 example `php-fpm8.4 -t`) before reloading. The JSON file holds the mail key: make it
 owned by the PHP-FPM pool's user with mode `0600`. CLI queue workers do not read the
 pool configuration. Set `PACKET_MAIL_CONFIG` in each worker's own environment, such
