@@ -25,9 +25,18 @@ final class SubmissionService extends Base
         503 => 'The form is temporarily unavailable.',
     ];
 
+    private int $taskId = 0;
+
+    /** The task made by the last call of handle(), or 0. For plugins that hand in a form themselves; no answer to a website holds it. */
+    public function taskId(): int
+    {
+        return $this->taskId;
+    }
+
     public function handle(string $id, string $origin, string $contentType, string $peer, callable $readBody, ?int $now = null): array
     {
         $allowed = null;
+        $this->taskId = 0;
         try {
             $store = new FormStore($this->container);
             $form = $store->find($id);
@@ -94,6 +103,7 @@ final class SubmissionService extends Base
             return self::result(202, $form['origin']);
         });
         if ($taskId > 0) {
+            $this->taskId = $taskId;
             $creation->notifyAfterCommit($taskId);
             if ($this->notifies($form['public_id'])) {
                 try {

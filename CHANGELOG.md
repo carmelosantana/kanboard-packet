@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.5.0 (unreleased)
+
+- A plugin that hands in a form itself can ask `SubmissionService::taskId()` which task it became. Lookout uses it to follow a problem somebody reported on a public page. No answer to a website holds the number.
+
 ## 1.4.0 — 2026-12-21
 
 - Website forms can send a task link to a configured recipient after a submission commits. Notifications are off by default. A mail failure leaves the accepted task intact.

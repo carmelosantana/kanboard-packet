@@ -66,6 +66,19 @@ final class SubmissionServiceTest extends Base
         self::assertArrayNotHasKey(TaskModel::EVENT_USER_MENTION, $events);
     }
 
+    /** Another plugin can follow the task it handed in. The website that sent the form never sees the number. */
+    public function testTheCallerInThisProcessCanAskWhichTaskItWas(): void
+    {
+        self::assertSame(0, $this->service->taskId());
+        $result = $this->submit('reply=person%40example.org&message=Hello');
+        self::assertSame((int) $this->container['db']->table(TaskModel::TABLE)->findOneColumn('id'), $this->service->taskId());
+        self::assertStringNotContainsString('task', json_encode($result));
+        $this->submit('message=Hello');
+        self::assertSame(0, $this->service->taskId(), 'a refused one has none');
+        $this->submit('reply=person%40example.org&message=Hello&_intake_trap=filled');
+        self::assertSame(0, $this->service->taskId(), 'and neither has a robot, although it is told all is well');
+    }
+
     public function testDenialsDoNotCreateTasks(): void
     {
         $body = 'reply=person%40example.org&message=Hello';
