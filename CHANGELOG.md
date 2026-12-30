@@ -1,6 +1,6 @@
 # Changelog
 
-## 1.5.0 (unreleased)
+## 1.5.0 — 2026-12-30
 
 - A plugin that hands in a form itself can ask `SubmissionService::taskId()` which task it became. Lookout uses it to follow a problem somebody reported on a public page. No answer to a website holds the number.
 
